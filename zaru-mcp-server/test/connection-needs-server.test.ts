@@ -166,7 +166,10 @@ function stubClient(stub: Stub): OrchestratorClient {
     },
     listContextTools: async (_user: ZaruUser, choice: { profile?: string; contexts?: unknown }) => {
       stub.calls.push(`listContextTools ${JSON.stringify(choice)}`);
-      return "profile" in choice ? (stub.profileListed ?? []).map(tool) : [];
+      return {
+        tools: "profile" in choice ? (stub.profileListed ?? []).map(tool) : [],
+        unlisted: [],
+      };
     },
     invokeTool: async () => {
       stub.calls.push("invokeTool");

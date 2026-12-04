@@ -34,8 +34,10 @@ const EVERY_FAMILY = ["mail.list", "calendar.list", "github.list_repositories", 
 function stubClient(profileListed: string[] = []): OrchestratorClient {
   return {
     listTools: async () => EVERY_FAMILY.map(tool),
-    listContextTools: async (_user: ZaruUser, choice: { profile?: string }) =>
-      choice.profile !== undefined ? profileListed.map(tool) : [],
+    listContextTools: async (_user: ZaruUser, choice: { profile?: string }) => ({
+      tools: choice.profile !== undefined ? profileListed.map(tool) : [],
+      unlisted: [],
+    }),
     invokeTool: async () => {
       throw new Error("zaru.connection.needed must call nothing but the listings");
     },
