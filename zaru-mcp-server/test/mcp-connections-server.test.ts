@@ -190,7 +190,10 @@ test("a person listed a tool that their chosen context also lists sees it once",
     fetchImpl: fakeOrchestrator([]),
   });
   // The context listing answers a tool the person's set already holds.
-  orchestrator.listContextTools = async () => [GITHUB_ISSUES, tool("github.get_me")];
+  orchestrator.listContextTools = async () => ({
+    tools: [GITHUB_ISSUES, tool("github.get_me")],
+    unlisted: [],
+  });
   const user = person("user-g2", "aegis_key_with_github");
   const server = streamableHttp.createMcpServerForUser(user, new Set(), "listing", orchestrator, {
     contexts: { github: "0d3f6a2e-1b2c-4d5e-8f90-a1b2c3d4e5f6" },

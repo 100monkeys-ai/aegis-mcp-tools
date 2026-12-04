@@ -162,6 +162,81 @@ function resolveUrl(baseUrl: string, path: string): string {
   return `${normalizeBaseUrl(baseUrl)}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+/**
+ * The `_meta` key of a `tools/list` answer naming each chosen context whose
+ * tools could not be listed for the request (AEGIS ADR-137 R6, R8). A
+ * listing that silently lacks a chosen server's tools reads to the companion
+ * as a server that is not connected; this says why they are absent.
+ */
+export const UNLISTED_META_KEY = "myzaru.com/unlisted";
+
+/**
+ * One chosen context whose tools could not be listed: its server and
+ * binding, or the profile chosen, with the refusal's code and caller-facing
+ * sentence.
+ */
+export interface UnlistedContext {
+  server?: string;
+  binding_id?: string;
+  profile?: string;
+  code: string;
+  message: string;
+}
+
+/** A conversation's context listing: the tools, and what could not be listed. */
+export interface ContextToolListing {
+  tools: AegisToolDefinition[];
+  unlisted: UnlistedContext[];
+}
+
+/**
+ * The `unlisted` entries of a context-tools answer (aegis-orchestrator
+ * `POST /v1/seal/context-tools`): each `{server, binding_id, code, message}`
+ * with string members; an entry of another shape is dropped.
+ */
+function unlistedOf(payload: unknown): UnlistedContext[] {
+  if (!payload || typeof payload !== "object") return [];
+  const entries = (payload as Record<string, unknown>).unlisted;
+  if (!Array.isArray(entries)) return [];
+  return entries.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const { server, binding_id, code, message } = entry as Record<string, unknown>;
+    if (typeof server !== "string" || typeof code !== "string" || typeof message !== "string") {
+      return [];
+    }
+    return [
+      {
+        server,
+        ...(typeof binding_id === "string" ? { binding_id } : {}),
+        code,
+        message,
+      },
+    ];
+  });
+}
+
+/**
+ * Each chosen binding of `choice` (or its profile) as unlisted by `error`,
+ * the context listing having failed whole: an orchestrator refusal is told
+ * as the relay rule tells it, any other failure as the generic listing
+ * failure.
+ */
+export function unlistedByFailure(
+  choice: { contexts: Record<string, string | string[] | null> } | { profile: string },
+  error: unknown,
+): UnlistedContext[] {
+  const relayed =
+    error instanceof OrchestratorInvokeError
+      ? relayFailure(error.route, error.status, error.body, error.retryAfter)
+      : { code: INVOKE_FAILED_CODE, message: "AEGIS context listing failed: no answer" };
+  const reason = { code: relayed.code, message: relayed.message };
+  if ("profile" in choice) return [{ profile: choice.profile, ...reason }];
+  return Object.entries(choice.contexts).flatMap(([server, chosen]) => {
+    const bindings = typeof chosen === "string" ? [chosen] : Array.isArray(chosen) ? chosen : [];
+    return bindings.map((binding_id) => ({ server, binding_id, ...reason }));
+  });
+}
+
 function normalizeToolList(payload: unknown): AegisToolDefinition[] {
   if (Array.isArray(payload)) {
     return payload as AegisToolDefinition[];
@@ -975,14 +1050,16 @@ export class OrchestratorClient {
    * `params._meta.profile` alone instead, and the orchestrator lists the
    * profile's bindings, only the tools the profile allows (AEGIS ADR-140
    * D7, D12). A refusal or failure is thrown as `OrchestratorInvokeError`;
-   * the caller decides what to list instead.
+   * the caller decides what to list instead. Each chosen own server the
+   * orchestrator could not list is answered in `unlisted` with its reason
+   * (AEGIS ADR-137 R6, R8).
    */
   async listContextTools(
     user: ZaruUser,
     choice:
       | { contexts: Record<string, string | string[] | null> }
       | { profile: string },
-  ): Promise<AegisToolDefinition[]> {
+  ): Promise<ContextToolListing> {
     const payload: JsonRpcRequest = {
       jsonrpc: "2.0",
       id: null,
@@ -1022,7 +1099,8 @@ export class OrchestratorClient {
         { retryAfter: response.headers.get("retry-after") },
       );
     }
-    return normalizeToolList(await response.json());
+    const answer = await response.json();
+    return { tools: normalizeToolList(answer), unlisted: unlistedOf(answer) };
   }
 
   /**

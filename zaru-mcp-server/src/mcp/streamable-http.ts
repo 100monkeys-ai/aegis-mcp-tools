@@ -13,7 +13,10 @@ import {
 import {
   CONNECTION_FAMILY,
   requestProfile,
+  unlistedByFailure,
   OrchestratorClient,
+  UNLISTED_META_KEY,
+  type UnlistedContext,
   type ChosenProfileAnswer,
   type ConnectionNeeds,
   type OperatorEscalationAnswer,
@@ -1273,7 +1276,7 @@ export async function connectionNeeded(
   }
   const chosen = `${named.own} is connected and chosen for this conversation.`;
   if (context.profile !== undefined) {
-    const allowed = await client.listContextTools(user, { profile: context.profile });
+    const allowed = (await client.listContextTools(user, { profile: context.profile })).tools;
     if (ofFamily(allowed)) return { needs: null, sentence: chosen };
     return {
       needs: { family: "profile", page: `/vault/profiles/${context.profile}` },
@@ -1691,9 +1694,14 @@ export function createMcpServerForUser(
     const answered = await client.listTools(user, { profile: context.profile });
     const listed = reachesNoConnection ? withoutConnectionTools(answered) : answered;
     // The chosen contexts' tools, listed by the orchestrator with the chosen
-    // binding; best effort: a failure lists none of them and is logged.
+    // binding. A chosen context that could not be listed, one own server
+    // (AEGIS ADR-137 R6) or the whole listing, lists none of its tools and is
+    // named in the answer's `_meta` with its reason, never only left out: a
+    // list that silently lacks a chosen server's tools reads to the
+    // companion as a server that is not connected. A failure is also logged.
     // A chosen profile is listed by its id alone (AEGIS ADR-140 D12).
-    let contextTools: Awaited<ReturnType<OrchestratorClient["listContextTools"]>> = [];
+    let contextTools: Awaited<ReturnType<OrchestratorClient["listContextTools"]>>["tools"] = [];
+    let unlisted: UnlistedContext[] = [];
     const listingChoice =
       context.profile !== undefined
         ? { profile: context.profile }
@@ -1702,11 +1710,15 @@ export function createMcpServerForUser(
           : null;
     if (listingChoice) {
       try {
-        contextTools = await client.listContextTools(user, listingChoice);
+        ({ tools: contextTools, unlisted } = await client.listContextTools(user, listingChoice));
       } catch (error) {
         logError("context.tools.failed", {
           error: error instanceof Error ? error : { message: String(error) },
         });
+        unlisted = unlistedByFailure(listingChoice, error);
+      }
+      if (unlisted.length > 0) {
+        logWarn("context.tools.unlisted", { unlisted });
       }
     }
     // The person's set already holds their bound servers' tools (Zaru
@@ -1888,6 +1900,7 @@ Available modes:
         ...(isApiKey(user.token) ? [ZARU_OPERATOR_ESCALATE_TOOL] : []),
         ...(user.operatorEscalation ? [ZARU_OPERATOR_RELEASE_TOOL] : []),
       ],
+      ...(unlisted.length > 0 ? { _meta: { [UNLISTED_META_KEY]: unlisted } } : {}),
     };
   });
 
