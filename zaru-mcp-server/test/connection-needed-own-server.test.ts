@@ -24,7 +24,11 @@ import {
   OrchestratorInvokeError,
   type UnlistedContext,
 } from "../src/mcp/orchestrator-client.js";
-import { createMcpServerForUser, type McpRequestContext } from "../src/mcp/streamable-http.js";
+import {
+  createMcpServerForUser,
+  type ContextChoices,
+  type McpRequestContext,
+} from "../src/mcp/streamable-http.js";
 import type { ZaruUser } from "../src/middleware/auth.js";
 
 const BINDING_ID = "f702bd35-24d0-42f6-9783-5dc361d48e84";
@@ -155,7 +159,8 @@ test("own server chosen and listed: connected and chosen", async () => {
 });
 
 test("own server held but not chosen on a Zaru Web turn: not chosen, and its page is /vault/mcp-servers", async () => {
-  for (const contexts of [undefined, {}, { "hugging-face": null }, { github: OTHER_BINDING_ID }]) {
+  const choices: Array<ContextChoices | undefined> = [undefined, {}, { "hugging-face": null }, { github: OTHER_BINDING_ID }];
+  for (const contexts of choices) {
     const stub: Stub = { listed: ["web.search"], bindings: [BINDING_ID], calls: [] };
     const answer = await needed(stub, contexts === undefined ? { zaruTurn: true } : { zaruTurn: true, contexts });
     assert.deepEqual(
