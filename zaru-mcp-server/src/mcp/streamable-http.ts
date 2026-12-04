@@ -1173,7 +1173,7 @@ export interface McpRequestContext {
 // person's own MCP server is never in the person's listing (AEGIS ADR-137
 // R8): it is connected when the person holds a binding of it, and its
 // context listing says why its tools are unavailable when they are
-// (`ownServerNeeded`). It reads the listings and the person's bindings and
+// (`heldServerNeeded`). It reads the listings and the person's bindings and
 // nothing else, and changes nothing.
 // ---------------------------------------------------------------------------
 
@@ -1274,12 +1274,29 @@ export async function connectionNeeded(
   const connections = { family, page: "/vault/connections" };
   if (!ofFamily(await client.listTools(user, { profile: context.profile }))) {
     if (!Object.hasOwn(CONNECTION_FAMILIES, family)) {
-      return ownServerNeeded(user, family, client, context);
+      return heldServerNeeded(user, client, context, {
+        server: family,
+        toolPrefix: `${family}.`,
+        own: `Your ${family}`,
+        needs: { family, page: "/vault/mcp-servers" },
+        notConnected: `${family} is not connected to Zaru. Add it on the MCP servers page in Zaru Web.`,
+        unchosen: `Your ${family} is connected to Zaru. Its tools are listed only to a request that chooses it in x-zaru-contexts.`,
+        bindings: () => client.listOwnServerBindings(user, family),
+      });
     }
-    return {
+    // A family Zaru names whose tools are missing from the person's listing
+    // is not connected only when no binding of it is held: a held one whose
+    // credential could not be read just now is connected, and its listing
+    // says why its tools are missing (arc `tools-vanish-until-reselect`).
+    return heldServerNeeded(user, client, context, {
+      server: named.contextKey,
+      toolPrefix: named.toolPrefix,
+      own: named.own,
       needs: connections,
-      sentence: `${named.absent} is not connected to Zaru. Connect it on the Connections page in Zaru Web.`,
-    };
+      notConnected: `${named.absent} is not connected to Zaru. Connect it on the Connections page in Zaru Web.`,
+      unchosen: `${named.own} is connected to Zaru, but its tools could not be listed just now. Ask again in a moment.`,
+      bindings: () => client.listServerBindings(user, named.contextKey),
+    });
   }
   const chosen = `${named.own} is connected and chosen for this conversation.`;
   if (context.profile !== undefined) {
@@ -1309,49 +1326,58 @@ function profileRefuses(profile: string): ConnectionNeededAnswer {
   };
 }
 
+/** A family whose tools are missing from the person's listing, as `heldServerNeeded` reads it. */
+interface HeldServer {
+  /** Its contexts key, and the provider of its bindings. */
+  server: string;
+  toolPrefix: string;
+  /** "Your GitHub". */
+  own: string;
+  needs: ConnectionNeeds;
+  notConnected: string;
+  /** The sentence off a Zaru Web turn with nothing chosen. */
+  unchosen: string;
+  /** The person's active bindings of it. */
+  bindings: () => Promise<string[]>;
+}
+
 /**
- * The answer for a server Zaru does not name, whose tools are not in the
- * person's listing: a person's own MCP server (AEGIS ADR-137 R1, ADR-158).
- * Its tools are never in the person's listing; they are listed only by the
- * context listing for a conversation that chooses one of its bindings (R8).
- * So it is connected exactly when the person holds an active binding of it,
- * read from the bindings the context listing dials; and when it is chosen,
- * by a binding or a profile, its context listing says whether its tools are
- * listed now and, when they are not, why (`unlisted`, R6): a server whose
- * listing failed (a 429 from it, say) is connected, never "not connected".
- * Its page is `/vault/mcp-servers`, where it is added and managed.
+ * The answer for a family whose tools are not in the person's listing. A
+ * person's own MCP server (AEGIS ADR-137 R1, ADR-158) is never in it: its
+ * tools are listed only by the context listing for a conversation that
+ * chooses one of its bindings (R8). A family Zaru names is missing from it
+ * when its credential could not be read just now. Either is connected
+ * exactly when the person holds an active binding of it; and when it is
+ * chosen, by a binding or a profile, its context listing says whether its
+ * tools are listed now and, when they are not, why (`unlisted`, R6): a
+ * server whose listing failed (a 429 from it, an unreadable credential) is
+ * connected, never "not connected".
  */
-async function ownServerNeeded(
+async function heldServerNeeded(
   user: ZaruUser,
-  family: string,
   client: OrchestratorClient,
   context: McpRequestContext,
+  held: HeldServer,
 ): Promise<ConnectionNeededAnswer> {
-  const page = { family, page: "/vault/mcp-servers" };
-  const bindings = await client.listOwnServerBindings(user, family);
+  const { server } = held;
+  const bindings = await held.bindings();
   if (bindings.length === 0) {
-    return {
-      needs: page,
-      sentence: `${family} is not connected to Zaru. Add it on the MCP servers page in Zaru Web.`,
-    };
+    return { needs: held.needs, sentence: held.notConnected };
   }
-  const choice = context.contexts?.[family];
+  const choice = context.contexts?.[server];
   const listingChoice =
     context.profile !== undefined
       ? { profile: context.profile }
       : typeof choice === "string" || (Array.isArray(choice) && choice.length > 0)
-        ? { contexts: { [family]: choice } }
+        ? { contexts: { [server]: choice } }
         : null;
   if (listingChoice === null) {
     if (context.zaruTurn !== true) {
-      return {
-        needs: null,
-        sentence: `Your ${family} is connected to Zaru. Its tools are listed only to a request that chooses it in x-zaru-contexts.`,
-      };
+      return { needs: null, sentence: held.unchosen };
     }
     return {
-      needs: page,
-      sentence: `Your ${family} is connected but not chosen for this conversation. Choose it under Context above the chat input.`,
+      needs: held.needs,
+      sentence: `${held.own} is connected but not chosen for this conversation. Choose it under Context above the chat input.`,
     };
   }
   let tools: Array<{ name: string }>;
@@ -1362,12 +1388,12 @@ async function ownServerNeeded(
     tools = [];
     unlisted = unlistedByFailure(listingChoice, error);
   }
-  const chosen = `Your ${family} is connected and chosen for this conversation`;
-  if (tools.some((tool) => tool.name.startsWith(`${family}.`))) {
+  const chosen = `${held.own} is connected and chosen for this conversation`;
+  if (tools.some((tool) => tool.name.startsWith(held.toolPrefix))) {
     return { needs: null, sentence: `${chosen}.` };
   }
   const reason = unlisted.find(
-    (entry) => entry.server === family || (entry.server === undefined && entry.profile !== undefined),
+    (entry) => entry.server === server || (entry.server === undefined && entry.profile !== undefined),
   );
   if (reason !== undefined) {
     return {

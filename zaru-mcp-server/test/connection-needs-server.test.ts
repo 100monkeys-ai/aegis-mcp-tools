@@ -175,6 +175,12 @@ function stubClient(stub: Stub): OrchestratorClient {
       stub.calls.push(`listOwnServerBindings ${server}`);
       return [];
     },
+    // A family missing from the person's listing is connected only when a
+    // binding of it is held: none here.
+    listServerBindings: async (_user: ZaruUser, server: string) => {
+      stub.calls.push(`listServerBindings ${server}`);
+      return [];
+    },
     invokeTool: async () => {
       stub.calls.push("invokeTool");
       throw new Error("zaru.connection.needed must call nothing but the listings");
@@ -240,7 +246,7 @@ test("Trigger 2 (b): not connected: no tool of the family in the person's listin
     needs: { family: "mailbox", page: "/vault/connections" },
     sentence: "A mailbox is not connected to Zaru. Connect it on the Connections page in Zaru Web.",
   });
-  assert.deepEqual(stub.calls, ["listTools"]);
+  assert.deepEqual(stub.calls, ["listTools", "listServerBindings imap"]);
 });
 
 test("Trigger 2 (b): connected but not chosen: the family is listed and the turn's x-zaru-contexts names no binding of it", async () => {

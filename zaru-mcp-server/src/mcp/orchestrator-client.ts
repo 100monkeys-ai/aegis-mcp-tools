@@ -1114,6 +1114,25 @@ export class OrchestratorClient {
    * refusal or a body of another shape is thrown.
    */
   async listOwnServerBindings(user: ZaruUser, server: string): Promise<string[]> {
+    return (await this.activeBindings(user, server))
+      .filter((binding) => binding.serviceUrl !== undefined)
+      .map((binding) => binding.id);
+  }
+
+  /**
+   * The ids of the person's active bindings of `server`, whatever kind: a
+   * family Zaru names (GitHub, Carbon Forge, a mailbox) is connected exactly
+   * when one is held, whether or not its tools could be listed just now.
+   */
+  async listServerBindings(user: ZaruUser, server: string): Promise<string[]> {
+    return (await this.activeBindings(user, server)).map((binding) => binding.id);
+  }
+
+  /** The person's active bindings of `server` (`GET /v1/credentials`). */
+  private async activeBindings(
+    user: ZaruUser,
+    server: string,
+  ): Promise<Array<{ id: string; serviceUrl?: string }>> {
     const response = await this.fetchImpl(resolveUrl(this.baseUrl, "/v1/credentials"), {
       method: "GET",
       headers: {
@@ -1130,16 +1149,12 @@ export class OrchestratorClient {
     return credentials.flatMap((binding) => {
       if (!isPlainObject(binding)) return [];
       const { id, provider, status, metadata } = binding;
+      if (typeof id !== "string" || provider !== server || status !== "active") return [];
       const serviceUrl = isPlainObject(metadata) ? metadata.service_url : undefined;
-      return typeof id === "string" &&
-        provider === server &&
-        status === "active" &&
-        typeof serviceUrl === "string" &&
-        serviceUrl.length > 0
-        ? [id]
-        : [];
+      return [typeof serviceUrl === "string" && serviceUrl.length > 0 ? { id, serviceUrl } : { id }];
     });
   }
+
 
   /**
    * The conversation's chosen profile, read once as the caller: `GET
