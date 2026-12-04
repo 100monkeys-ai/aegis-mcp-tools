@@ -35,10 +35,9 @@
     "@types/node": "^24.19.2",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
-    "wrangler": "4.152.0"
+    "wrangler": "4.171.0"
   },
   "overrides": {
-    "sharp": "0.35.5",
-    "undici": "7.30.1"
+    "sharp": "0.35.5"
   }
 }
