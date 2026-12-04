@@ -1169,8 +1169,12 @@ export interface McpRequestContext {
 // not in the chosen profile. Only a Zaru Web turn (`x-zaru-turn`) chooses
 // contexts; a remote client's call resolves the person's own binding with no
 // choice (Zaru ADR-0069 D4), so off a turn a connected family needs nothing. `needs` is D1's shape, so Zaru Web renders the
-// same connection card for this answer as for a refused call (D2). It reads
-// the listings and nothing else, and changes nothing.
+// same connection card for this answer as for a refused call (D2). A
+// person's own MCP server is never in the person's listing (AEGIS ADR-137
+// R8): it is connected when the person holds a binding of it, and its
+// context listing says why its tools are unavailable when they are
+// (`ownServerNeeded`). It reads the listings and the person's bindings and
+// nothing else, and changes nothing.
 // ---------------------------------------------------------------------------
 
 export const ZARU_CONNECTION_NEEDED_TOOL = {
@@ -1269,6 +1273,9 @@ export async function connectionNeeded(
     tools.some((tool) => tool.name.startsWith(named.toolPrefix));
   const connections = { family, page: "/vault/connections" };
   if (!ofFamily(await client.listTools(user, { profile: context.profile }))) {
+    if (!Object.hasOwn(CONNECTION_FAMILIES, family)) {
+      return ownServerNeeded(user, family, client, context);
+    }
     return {
       needs: connections,
       sentence: `${named.absent} is not connected to Zaru. Connect it on the Connections page in Zaru Web.`,
@@ -1278,11 +1285,7 @@ export async function connectionNeeded(
   if (context.profile !== undefined) {
     const allowed = (await client.listContextTools(user, { profile: context.profile })).tools;
     if (ofFamily(allowed)) return { needs: null, sentence: chosen };
-    return {
-      needs: { family: "profile", page: `/vault/profiles/${context.profile}` },
-      sentence:
-        "The profile chosen for this conversation does not allow this. Change it on the profile's page in Zaru Web.",
-    };
+    return profileRefuses(context.profile);
   }
   if (context.zaruTurn !== true) {
     return { needs: null, sentence: `${named.own} is connected to Zaru.` };
@@ -1294,6 +1297,88 @@ export async function connectionNeeded(
   return {
     needs: connections,
     sentence: `${named.own} is connected but not chosen for this conversation. Choose it under Context above the chat input.`,
+  };
+}
+
+/** The answer when the chosen profile does not admit the family. */
+function profileRefuses(profile: string): ConnectionNeededAnswer {
+  return {
+    needs: { family: "profile", page: `/vault/profiles/${profile}` },
+    sentence:
+      "The profile chosen for this conversation does not allow this. Change it on the profile's page in Zaru Web.",
+  };
+}
+
+/**
+ * The answer for a server Zaru does not name, whose tools are not in the
+ * person's listing: a person's own MCP server (AEGIS ADR-137 R1, ADR-158).
+ * Its tools are never in the person's listing; they are listed only by the
+ * context listing for a conversation that chooses one of its bindings (R8).
+ * So it is connected exactly when the person holds an active binding of it,
+ * read from the bindings the context listing dials; and when it is chosen,
+ * by a binding or a profile, its context listing says whether its tools are
+ * listed now and, when they are not, why (`unlisted`, R6): a server whose
+ * listing failed (a 429 from it, say) is connected, never "not connected".
+ * Its page is `/vault/mcp-servers`, where it is added and managed.
+ */
+async function ownServerNeeded(
+  user: ZaruUser,
+  family: string,
+  client: OrchestratorClient,
+  context: McpRequestContext,
+): Promise<ConnectionNeededAnswer> {
+  const page = { family, page: "/vault/mcp-servers" };
+  const bindings = await client.listOwnServerBindings(user, family);
+  if (bindings.length === 0) {
+    return {
+      needs: page,
+      sentence: `${family} is not connected to Zaru. Add it on the MCP servers page in Zaru Web.`,
+    };
+  }
+  const choice = context.contexts?.[family];
+  const listingChoice =
+    context.profile !== undefined
+      ? { profile: context.profile }
+      : typeof choice === "string" || (Array.isArray(choice) && choice.length > 0)
+        ? { contexts: { [family]: choice } }
+        : null;
+  if (listingChoice === null) {
+    if (context.zaruTurn !== true) {
+      return {
+        needs: null,
+        sentence: `Your ${family} is connected to Zaru. Its tools are listed only to a request that chooses it in x-zaru-contexts.`,
+      };
+    }
+    return {
+      needs: page,
+      sentence: `Your ${family} is connected but not chosen for this conversation. Choose it under Context above the chat input.`,
+    };
+  }
+  let tools: Array<{ name: string }>;
+  let unlisted: UnlistedContext[];
+  try {
+    ({ tools, unlisted } = await client.listContextTools(user, listingChoice));
+  } catch (error) {
+    tools = [];
+    unlisted = unlistedByFailure(listingChoice, error);
+  }
+  const chosen = `Your ${family} is connected and chosen for this conversation`;
+  if (tools.some((tool) => tool.name.startsWith(`${family}.`))) {
+    return { needs: null, sentence: `${chosen}.` };
+  }
+  const reason = unlisted.find(
+    (entry) => entry.server === family || (entry.server === undefined && entry.profile !== undefined),
+  );
+  if (reason !== undefined) {
+    return {
+      needs: null,
+      sentence: `${chosen}, but its tools could not be listed just now: ${reason.message}`,
+    };
+  }
+  if (context.profile !== undefined) return profileRefuses(context.profile);
+  return {
+    needs: null,
+    sentence: `${chosen}, but it lists no tools for this conversation.`,
   };
 }
 

@@ -1104,6 +1104,44 @@ export class OrchestratorClient {
   }
 
   /**
+   * The ids of the caller's active own-server bindings of `server` (AEGIS
+   * ADR-137 R1, ADR-158): `GET /v1/credentials` with the caller's own token,
+   * which answers the bindings the context listing dials (the person's own
+   * and the tenant's and teams' bindings they may use), kept when the
+   * provider is `server`, the status `active` and `metadata.service_url`
+   * set. An own server's tools are never in the person's listing (R8), so
+   * this, not the listing, says whether the person has connected it. A
+   * refusal or a body of another shape is thrown.
+   */
+  async listOwnServerBindings(user: ZaruUser, server: string): Promise<string[]> {
+    const response = await this.fetchImpl(resolveUrl(this.baseUrl, "/v1/credentials"), {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${user.token}`,
+      },
+      signal: AbortSignal.timeout(PROFILE_READ_TIMEOUT_MS),
+    });
+    const body = tryParseJson(await response.text());
+    const credentials = isPlainObject(body) ? body.credentials : undefined;
+    if (!response.ok || !Array.isArray(credentials)) {
+      throw new Error(`AEGIS credential listing failed: ${response.status}`);
+    }
+    return credentials.flatMap((binding) => {
+      if (!isPlainObject(binding)) return [];
+      const { id, provider, status, metadata } = binding;
+      const serviceUrl = isPlainObject(metadata) ? metadata.service_url : undefined;
+      return typeof id === "string" &&
+        provider === server &&
+        status === "active" &&
+        typeof serviceUrl === "string" &&
+        serviceUrl.length > 0
+        ? [id]
+        : [];
+    });
+  }
+
+  /**
    * The conversation's chosen profile, read once as the caller: `GET
    * /v1/profiles/{id}` with the caller's own token (AEGIS ADR-140 D3, D12),
    * answered `{"profile": {...}}` to its owner. Its name, default Carbon

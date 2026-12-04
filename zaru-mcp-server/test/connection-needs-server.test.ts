@@ -171,6 +171,10 @@ function stubClient(stub: Stub): OrchestratorClient {
         unlisted: [],
       };
     },
+    listOwnServerBindings: async (_user: ZaruUser, server: string) => {
+      stub.calls.push(`listOwnServerBindings ${server}`);
+      return [];
+    },
     invokeTool: async () => {
       stub.calls.push("invokeTool");
       throw new Error("zaru.connection.needed must call nothing but the listings");
@@ -286,7 +290,18 @@ test("Trigger 2 (b): each family names itself, and a remote server by its own na
   ];
   for (const [family, absent, present] of cases) {
     const missing = await needed({ listed: ["web.search"], calls: [] }, {}, family);
-    assert.equal(missing.answer.sentence, `${absent} is not connected to Zaru. Connect it on the Connections page in Zaru Web.`);
+    // A server Zaru does not name is a person's own server, added on its own
+    // page (AEGIS ADR-137 R1, R11).
+    assert.equal(
+      missing.answer.sentence,
+      family === "linear"
+        ? "linear is not connected to Zaru. Add it on the MCP servers page in Zaru Web."
+        : `${absent} is not connected to Zaru. Connect it on the Connections page in Zaru Web.`,
+    );
+    assert.deepEqual(missing.answer.needs, {
+      family,
+      page: family === "linear" ? "/vault/mcp-servers" : "/vault/connections",
+    });
     const toolName = family === "calendar" ? "calendar.list" : `${family}.read`;
     const unchosen = await needed({ listed: [toolName], calls: [] }, { zaruTurn: true }, family);
     assert.equal(
