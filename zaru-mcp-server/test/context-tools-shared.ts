@@ -20,6 +20,20 @@ export const CONTEXT_TOOL = "nuclear-notes.search";
 export const BINDING = "3f2a9c1e-7b4d-4e8a-9c21-5d6e7f8a9b0c";
 export const SECOND_BINDING = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
 export const FAILING_BINDING = "00000000-0000-4000-8000-00000000dead";
+// A person's own server the orchestrator could not list (AEGIS ADR-137 R6,
+// R8): its listing answers no tool and names it `unlisted` with the reason,
+// as aegis-orchestrator answers the gateway's refusal of Zaru conversation
+// 488bf740 on 2026-12-04 05:55:40Z.
+export const OWN_SERVER = "hugging-face";
+export const UNLISTED_BINDING = "f702bd35-24d0-42f6-9783-5dc361d48e84";
+export const UNLISTED_ANSWER = {
+  server: OWN_SERVER,
+  binding_id: UNLISTED_BINDING,
+  code: "UPSTREAM_UNAVAILABLE",
+  message: "The 'hugging-face' server is limiting requests.",
+};
+/** The listing's `_meta` key naming what could not be listed. */
+export const UNLISTED_META = "myzaru.com/unlisted";
 // A conversation id in mixed case: forwarded unchanged means byte for byte.
 export const CONVERSATION = "9B2E6F1A-3c4d-4E5F-8a9b-0C1D2E3F4A5B";
 export const OTHER_CONVERSATION = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -140,6 +154,10 @@ export async function startContextStub(): Promise<ContextStub> {
         params?._meta?.profile === PROFILE
           ? [BINDING]
           : typeof choice === "string" ? [choice] : Array.isArray(choice) ? choice : [];
+      if (params?._meta?.contexts?.[OWN_SERVER] === UNLISTED_BINDING) {
+        sendJson(200, { protocol: "seal/v1", tools: [], unlisted: [UNLISTED_ANSWER] });
+        return;
+      }
       if (named.includes(FAILING_BINDING)) {
         sendJson(403, {
           protocol: "seal/v1",
@@ -288,6 +306,33 @@ export function registerContextToolsTests(
     const { post } = context();
     const names = await listedNames(post, JSON.stringify({ "nuclear-notes": FAILING_BINDING }));
     assert.deepEqual(names.filter((n) => n === NODE_TOOL || n === CONTEXT_TOOL), [NODE_TOOL]);
+  });
+
+  test(`${label}: a chosen own server the orchestrator could not list is named in the listing's _meta with its reason, never only left out`, async () => {
+    const { post } = context();
+    const answer = await rpc(post, "tools/list", {}, JSON.stringify({ [OWN_SERVER]: UNLISTED_BINDING }));
+    const result = answer.result as { tools: Array<{ name: string }>; _meta?: Record<string, unknown> };
+    assert.ok(result, `tools/list was not answered: ${JSON.stringify(answer)}`);
+    assert.deepEqual(
+      result._meta?.[UNLISTED_META],
+      [UNLISTED_ANSWER],
+      `the listing did not say why ${OWN_SERVER}'s tools are absent: ${JSON.stringify(result._meta)}`,
+    );
+  });
+
+  test(`${label}: a refused context listing names each chosen binding unlisted with the refusal, the node's tools still listed`, async () => {
+    const { post } = context();
+    const answer = await rpc(post, "tools/list", {}, JSON.stringify({ "nuclear-notes": FAILING_BINDING }));
+    const result = answer.result as { tools: Array<{ name: string }>; _meta?: Record<string, unknown> };
+    assert.ok(result.tools.some((t) => t.name === NODE_TOOL), "the node's tools were not listed");
+    const unlisted = result._meta?.[UNLISTED_META] as
+      | Array<{ server?: string; binding_id?: string; code?: unknown; message?: unknown }>
+      | undefined;
+    assert.ok(Array.isArray(unlisted) && unlisted.length === 1, `unlisted: ${JSON.stringify(result._meta)}`);
+    assert.equal(unlisted[0].server, "nuclear-notes");
+    assert.equal(unlisted[0].binding_id, FAILING_BINDING);
+    assert.ok(typeof unlisted[0].code === "string" && unlisted[0].code !== "", "no code");
+    assert.ok(typeof unlisted[0].message === "string" && unlisted[0].message !== "", "no message");
   });
 
   test(`${label}: a call carries the choice in the signed payload's _meta, and its arguments unchanged`, async () => {
