@@ -46,6 +46,7 @@ test("auth middleware validates JWT claims and maps tier to security context", a
     token: "jwt-token",
     isOperator: false,
     tenantId: undefined,
+    ownTenantId: undefined,
   });
 });
 
@@ -76,6 +77,7 @@ test("auth middleware accepts Authorization: Bearer header as fallback", async (
     token: "my-bearer-token",
     isOperator: false,
     tenantId: undefined,
+    ownTenantId: undefined,
   });
 });
 
@@ -105,6 +107,7 @@ test("auth middleware normalizes unknown tier to free", async () => {
     token: "jwt-token",
     isOperator: false,
     tenantId: undefined,
+    ownTenantId: undefined,
   });
 });
 
@@ -305,6 +308,7 @@ test("a key with a stored aegis_role is served the consumer context, not the ope
     token: "aegis_test_key_12345",
     isOperator: false,
     tenantId: undefined,
+    ownTenantId: undefined,
   });
 });
 
@@ -373,6 +377,7 @@ test("auth middleware routes aegis_ token from x-zaru-user-token header to API k
     token: "aegis_header_key",
     isOperator: false,
     tenantId: undefined,
+    ownTenantId: undefined,
   });
 });
 
@@ -421,6 +426,7 @@ test("a key holding an escalation as aegis:operator is served the operator conte
     token: "aegis_escalated_key",
     isOperator: true,
     tenantId: "u-consumer-sub-1",
+    ownTenantId: "u-consumer-sub-1",
     operatorEscalation: { expiresAt },
   });
 });
@@ -444,6 +450,7 @@ test("the same key once validate omits operator_escalation is served its consume
     token: "aegis_escalated_key",
     isOperator: false,
     tenantId: "u-consumer-sub-1",
+    ownTenantId: "u-consumer-sub-1",
   });
 });
 
@@ -558,6 +565,9 @@ test("auth middleware accepts x-zaru-active-tenant listed in JWT team_membership
   assert.equal(nextCalled, true);
   assert.equal(res.statusCode, 200);
   assert.equal(req.zaruUser?.tenantId, "t-team-xyz");
+  // Zaru ADR-0085 W3: the caller's own tenant is kept beside the chosen
+  // team's, so the orchestrator calls name only the team's.
+  assert.equal(req.zaruUser?.ownTenantId, "u-personal-abc");
 });
 
 test("auth middleware rejects x-zaru-active-tenant not in JWT memberships", async () => {
