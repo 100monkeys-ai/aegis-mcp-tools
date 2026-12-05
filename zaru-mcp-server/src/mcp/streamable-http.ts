@@ -15,6 +15,8 @@ import {
   requestProfile,
   unlistedByFailure,
   OrchestratorClient,
+  STALE_META_KEY,
+  type StaleContext,
   UNLISTED_META_KEY,
   type UnlistedContext,
   type ChosenProfileAnswer,
@@ -1382,14 +1384,24 @@ async function heldServerNeeded(
   }
   let tools: Array<{ name: string }>;
   let unlisted: UnlistedContext[];
+  let stale: StaleContext[] = [];
   try {
-    ({ tools, unlisted } = await client.listContextTools(user, listingChoice));
+    ({ tools, unlisted, stale } = await client.listContextTools(user, listingChoice));
   } catch (error) {
     tools = [];
     unlisted = unlistedByFailure(listingChoice, error);
   }
   const chosen = `${held.own} is connected and chosen for this conversation`;
   if (tools.some((tool) => tool.name.startsWith(held.toolPrefix))) {
+    // Arc own-servers-antifragile (b): tools offered from the server's last
+    // good listing are told so, with its age and why it was not listed now.
+    const earlier = stale.find((entry) => entry.server === server);
+    if (earlier !== undefined) {
+      return {
+        needs: null,
+        sentence: `${chosen}. Its tools are offered from its listing of ${ageOf(earlier.age_seconds)}, because listing it now failed: ${earlier.message} (${earlier.code}).${waitSentence(earlier.retry_after_seconds)}`,
+      };
+    }
     return { needs: null, sentence: `${chosen}.` };
   }
   const reason = unlisted.find(
@@ -1398,7 +1410,7 @@ async function heldServerNeeded(
   if (reason !== undefined) {
     return {
       needs: null,
-      sentence: `${chosen}, but its tools could not be listed just now: ${reason.message}`,
+      sentence: `${chosen}, but its tools could not be listed just now: ${reason.message}${waitSentence(reason.retry_after_seconds)}`,
     };
   }
   if (context.profile !== undefined) return profileRefuses(context.profile);
@@ -1406,6 +1418,18 @@ async function heldServerNeeded(
     needs: null,
     sentence: `${chosen}, but it lists no tools for this conversation.`,
   };
+}
+
+/** How long ago a listing `seconds` old was made, in words. */
+function ageOf(seconds: number): string {
+  if (seconds < 90) return `${Math.max(0, Math.round(seconds))} seconds ago`;
+  if (seconds < 90 * 60) return `${Math.round(seconds / 60)} minutes ago`;
+  return `${Math.round(seconds / 3600)} hours ago`;
+}
+
+/** The sentence naming a server's wait, or nothing when it gave none. */
+function waitSentence(seconds: number | undefined): string {
+  return seconds === undefined ? "" : ` It asked not to be asked again for ${seconds} seconds.`;
 }
 
 /** `family` when it names a connection, else undefined (`profile` is a page, not a connection). */
@@ -1813,6 +1837,7 @@ export function createMcpServerForUser(
     // A chosen profile is listed by its id alone (AEGIS ADR-140 D12).
     let contextTools: Awaited<ReturnType<OrchestratorClient["listContextTools"]>>["tools"] = [];
     let unlisted: UnlistedContext[] = [];
+    let stale: StaleContext[] = [];
     const listingChoice =
       context.profile !== undefined
         ? { profile: context.profile }
@@ -1821,7 +1846,7 @@ export function createMcpServerForUser(
           : null;
     if (listingChoice) {
       try {
-        ({ tools: contextTools, unlisted } = await client.listContextTools(user, listingChoice));
+        ({ tools: contextTools, unlisted, stale } = await client.listContextTools(user, listingChoice));
       } catch (error) {
         logError("context.tools.failed", {
           error: error instanceof Error ? error : { message: String(error) },
@@ -1830,6 +1855,9 @@ export function createMcpServerForUser(
       }
       if (unlisted.length > 0) {
         logWarn("context.tools.unlisted", { unlisted });
+      }
+      if (stale.length > 0) {
+        logWarn("context.tools.stale", { stale });
       }
     }
     // The person's set already holds their bound servers' tools (Zaru
@@ -2011,7 +2039,14 @@ Available modes:
         ...(isApiKey(user.token) ? [ZARU_OPERATOR_ESCALATE_TOOL] : []),
         ...(user.operatorEscalation ? [ZARU_OPERATOR_RELEASE_TOOL] : []),
       ],
-      ...(unlisted.length > 0 ? { _meta: { [UNLISTED_META_KEY]: unlisted } } : {}),
+      ...(unlisted.length > 0 || stale.length > 0
+        ? {
+            _meta: {
+              ...(unlisted.length > 0 ? { [UNLISTED_META_KEY]: unlisted } : {}),
+              ...(stale.length > 0 ? { [STALE_META_KEY]: stale } : {}),
+            },
+          }
+        : {}),
     };
   });
 
