@@ -22,6 +22,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   OrchestratorClient,
   OrchestratorInvokeError,
+  type StaleContext,
   type UnlistedContext,
 } from "../src/mcp/orchestrator-client.js";
 import {
@@ -46,7 +47,7 @@ interface Stub {
   /** The person's active own-server bindings of the asked server. */
   bindings: string[];
   /** The context listing's answer, or the error it throws. */
-  context?: { tools: string[]; unlisted: UnlistedContext[] } | Error;
+  context?: { tools: string[]; unlisted: UnlistedContext[]; stale?: StaleContext[] } | Error;
   calls: string[];
 }
 
@@ -64,7 +65,7 @@ function stubClient(stub: Stub): OrchestratorClient {
       stub.calls.push(`listContextTools ${JSON.stringify(choice)}`);
       if (stub.context instanceof Error) throw stub.context;
       const answer = stub.context ?? { tools: [], unlisted: [] };
-      return { tools: answer.tools.map(tool), unlisted: answer.unlisted };
+      return { tools: answer.tools.map(tool), unlisted: answer.unlisted, stale: answer.stale ?? [] };
     },
     invokeTool: async () => {
       throw new Error("zaru.connection.needed must call nothing but the listings");
@@ -143,6 +144,35 @@ test("own server chosen, the whole context listing refused 429: connected, with 
     /^Your hugging-face is connected and chosen for this conversation, but its tools could not be listed just now: /,
   );
   assert.doesNotMatch(String(answer.sentence), /not connected/);
+});
+
+// Arc own-servers-antifragile (b): a server limiting requests after a good
+// listing is answered from that listing, named stale with its age and code;
+// connection.needed says so, never a plain "connected" that hides the blip.
+test("own server chosen, answered from its last good listing: connected, and that its listing is stale and why", async () => {
+  const stub: Stub = {
+    listed: ["web.search"],
+    bindings: [BINDING_ID],
+    context: {
+      tools: ["hugging-face.hf_whoami"],
+      unlisted: [],
+      stale: [
+        {
+          server: "hugging-face",
+          binding_id: BINDING_ID,
+          age_seconds: 420,
+          code: "RATE_LIMIT_EXCEEDED",
+          message: LIMITING,
+          retry_after_seconds: 30,
+        },
+      ],
+    },
+    calls: [],
+  };
+  assert.deepEqual(await needed(stub, CHOSEN_TURN), {
+    needs: null,
+    sentence: `Your hugging-face is connected and chosen for this conversation. Its tools are offered from its listing of 7 minutes ago, because listing it now failed: ${LIMITING} (RATE_LIMIT_EXCEEDED). It asked not to be asked again for 30 seconds.`,
+  });
 });
 
 test("own server chosen and listed: connected and chosen", async () => {

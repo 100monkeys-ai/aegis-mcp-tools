@@ -34,6 +34,31 @@ export const UNLISTED_ANSWER = {
 };
 /** The listing's `_meta` key naming what could not be listed. */
 export const UNLISTED_META = "myzaru.com/unlisted";
+// Arc own-servers-antifragile (b), (c): an own server limiting requests after
+// a good listing is answered from it, named `stale` with the listing's age,
+// the gateway's code and the server's wait; one that could not be listed at
+// all keeps its wait in `unlisted`.
+export const STALE_BINDING = "2a7c9e41-5b3d-4f6a-8c1e-9d0f2b4a6c8e";
+export const STALE_TOOL = "hugging-face.hf_whoami";
+export const STALE_ANSWER = {
+  server: OWN_SERVER,
+  binding_id: STALE_BINDING,
+  listed_at: "2026-12-05T04:00:00Z",
+  age_seconds: 420,
+  code: "RATE_LIMIT_EXCEEDED",
+  message: "The 'hugging-face' server is limiting requests.",
+  retry_after_seconds: 30,
+};
+export const WAITING_BINDING = "9e1d3c5b-7a2f-4e6d-8b0c-1f3a5c7e9b2d";
+export const WAITING_ANSWER = {
+  server: OWN_SERVER,
+  binding_id: WAITING_BINDING,
+  code: "RATE_LIMIT_EXCEEDED",
+  message: "The 'hugging-face' server is limiting requests.",
+  retry_after_seconds: 45,
+};
+/** The listing's `_meta` key naming what is offered from an earlier listing. */
+export const STALE_META = "myzaru.com/stale";
 // A conversation id in mixed case: forwarded unchanged means byte for byte.
 export const CONVERSATION = "9B2E6F1A-3c4d-4E5F-8a9b-0C1D2E3F4A5B";
 export const OTHER_CONVERSATION = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
@@ -154,6 +179,19 @@ export async function startContextStub(): Promise<ContextStub> {
         params?._meta?.profile === PROFILE
           ? [BINDING]
           : typeof choice === "string" ? [choice] : Array.isArray(choice) ? choice : [];
+      if (params?._meta?.contexts?.[OWN_SERVER] === STALE_BINDING) {
+        sendJson(200, {
+          protocol: "seal/v1",
+          tools: [{ name: STALE_TOOL, description: "whoami", inputSchema: { type: "object", properties: {} } }],
+          unlisted: [],
+          stale: [STALE_ANSWER],
+        });
+        return;
+      }
+      if (params?._meta?.contexts?.[OWN_SERVER] === WAITING_BINDING) {
+        sendJson(200, { protocol: "seal/v1", tools: [], unlisted: [WAITING_ANSWER] });
+        return;
+      }
       if (params?._meta?.contexts?.[OWN_SERVER] === UNLISTED_BINDING) {
         sendJson(200, { protocol: "seal/v1", tools: [], unlisted: [UNLISTED_ANSWER] });
         return;
@@ -318,6 +356,26 @@ export function registerContextToolsTests(
       [UNLISTED_ANSWER],
       `the listing did not say why ${OWN_SERVER}'s tools are absent: ${JSON.stringify(result._meta)}`,
     );
+  });
+
+  test(`${label}: a chosen own server answered from its last good listing is named stale in the listing's _meta with its age, code and wait`, async () => {
+    const { post } = context();
+    const answer = await rpc(post, "tools/list", {}, JSON.stringify({ [OWN_SERVER]: STALE_BINDING }));
+    const result = answer.result as { tools: Array<{ name: string }>; _meta?: Record<string, unknown> };
+    assert.ok(result, `tools/list was not answered: ${JSON.stringify(answer)}`);
+    assert.ok(result.tools.some((t) => t.name === STALE_TOOL), "the last good listing's tool was not offered");
+    assert.deepEqual(
+      result._meta?.[STALE_META],
+      [STALE_ANSWER],
+      `the listing did not say ${OWN_SERVER}'s tools are from an earlier listing: ${JSON.stringify(result._meta)}`,
+    );
+  });
+
+  test(`${label}: an unlisted own server keeps the wait it asked for`, async () => {
+    const { post } = context();
+    const answer = await rpc(post, "tools/list", {}, JSON.stringify({ [OWN_SERVER]: WAITING_BINDING }));
+    const result = answer.result as { _meta?: Record<string, unknown> };
+    assert.deepEqual(result._meta?.[UNLISTED_META], [WAITING_ANSWER]);
   });
 
   test(`${label}: a refused context listing names each chosen binding unlisted with the refusal, the node's tools still listed`, async () => {
