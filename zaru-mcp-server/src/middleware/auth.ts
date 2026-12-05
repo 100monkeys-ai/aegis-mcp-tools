@@ -14,6 +14,14 @@ export interface ZaruUser {
   isOperator: boolean;
   tenantId?: string;
   /**
+   * The caller's own tenant, from the JWT's `tenant_id` claim or the API
+   * key's tenant. When `tenantId` differs from it, `tenantId` is the team
+   * tenant the caller chose (`x-zaru-active-tenant`, validated against the
+   * JWT's memberships), and the server's orchestrator calls act in it
+   * (Zaru ADR-0085 W3).
+   */
+  ownTenantId?: string;
+  /**
    * Present only while the presented API key holds an operator escalation
    * (Zaru ADR-0050 D5): its end, as the orchestrator's validate answer gave
    * it. `zaru.operator.release` is listed only while it is set (D4).
@@ -395,6 +403,7 @@ export async function authenticateZaruRequest(
           token: rawToken,
           isOperator: true,
           tenantId: identity.tenant_id ?? undefined,
+          ownTenantId: identity.tenant_id ?? undefined,
           operatorEscalation: { expiresAt: escalation.expiresAt },
           ...(keyProfile !== undefined ? { keyProfile } : {}),
         };
@@ -408,6 +417,7 @@ export async function authenticateZaruRequest(
         token: rawToken,
         isOperator: false,
         tenantId: identity.tenant_id ?? undefined,
+        ownTenantId: identity.tenant_id ?? undefined,
         ...(keyProfile !== undefined ? { keyProfile } : {}),
       };
       return { user };
@@ -475,6 +485,7 @@ export async function authenticateZaruRequest(
       token: rawToken,
       isOperator: false,
       tenantId,
+      ownTenantId: jwtTenantId,
     };
 
     return { user };

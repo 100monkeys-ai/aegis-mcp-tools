@@ -146,3 +146,15 @@ test("a team conversation's bindings are the team's and the person's own (AEGIS 
   const listings = calls.filter((c) => c.url.endsWith("/v1/credentials")).map((c) => c.tenant);
   assert.deepEqual(listings.sort(), [TEAM, undefined].sort());
 });
+
+test("the caller's own tenant is never named, though it is a t- tenant (an API key's, a tenant user's)", async () => {
+  const calls: Call[] = [];
+  await client(calls).invokeTool(
+    { ...user(TEAM), ownTenantId: TEAM },
+    "aegis.agent.list",
+    {},
+    "r",
+  );
+  const attest = calls.find((c) => c.url.endsWith("/v1/seal/attest"));
+  assert.equal(attest?.tenant, undefined);
+});

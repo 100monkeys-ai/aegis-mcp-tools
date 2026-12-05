@@ -750,6 +750,29 @@ export function requestProfile(
   return bindingChosen(choice.contexts) ? undefined : user.keyProfile;
 }
 
+/**
+ * Zaru ADR-0085 W3, AEGIS ADR-111: the header naming the tenant a call for
+ * `user` acts in: the validated active tenant (`x-zaru-active-tenant`, which
+ * the auth middleware checked against the JWT's memberships) when it is a
+ * team tenant (`t-…`) other than the caller's own; none for the caller's
+ * own tenant, which the orchestrator takes from the identity. Without it every call acted in the
+ * person's own tenant, so a team workspace's own servers were never listed
+ * (Zaru conversations 028bd229, 0811e115, 2026-12-05).
+ */
+export function activeTenantHeaders(user: {
+  tenantId?: string;
+  ownTenantId?: string;
+}): Record<string, string> {
+  // The caller's own tenant is never named: the orchestrator takes it from
+  // the identity, and its team switch refuses a tenant that is not a team
+  // the caller is a member of (an API key's tenant, a tenant user's own).
+  return typeof user.tenantId === "string" &&
+    user.tenantId.startsWith("t-") &&
+    user.tenantId !== user.ownTenantId
+    ? { "X-Tenant-Id": user.tenantId }
+    : {};
+}
+
 export class OrchestratorClient {
   private readonly baseUrl: string;
   private readonly toolDiscoveryUrl: string;
@@ -828,6 +851,7 @@ export class OrchestratorClient {
         Accept: "application/json",
         "X-Zaru-Security-Context": user.securityContext,
         ...(user.token ? { Authorization: `Bearer ${user.token}` } : {}),
+        ...activeTenantHeaders(user),
         ...(profile !== undefined ? { [PROFILE_HEADER]: profile } : {}),
       },
     });
@@ -898,6 +922,7 @@ export class OrchestratorClient {
         Accept: "text/event-stream",
         "Cache-Control": "no-cache",
         Authorization: `Bearer ${user.token}`,
+        ...activeTenantHeaders(user),
       },
     });
   }
@@ -1205,23 +1230,51 @@ export class OrchestratorClient {
     return (await this.activeBindings(user, server)).map((binding) => binding.id);
   }
 
-  /** The person's active bindings of `server` (`GET /v1/credentials`). */
+  /**
+   * The person's active bindings of `server` (`GET /v1/credentials`): in a
+   * team tenant, the team's listing and then each of the person's own the
+   * team's does not hold, because a personal binding is the caller's own in
+   * any tenant (AEGIS ADR-158 R14, Zaru ADR-0085 W5); in the person's own
+   * tenant, their listing.
+   */
   private async activeBindings(
     user: ZaruUser,
     server: string,
+  ): Promise<Array<{ id: string; serviceUrl?: string }>> {
+    const team = activeTenantHeaders(user);
+    const listings = await Promise.all(
+      Object.keys(team).length > 0
+        ? [this.bindingsListing(user, server, team), this.bindingsListing(user, server, {})]
+        : [this.bindingsListing(user, server, {})],
+    );
+    const seen = new Set<string>();
+    return listings.flat().filter((binding) => {
+      if (seen.has(binding.id)) return false;
+      seen.add(binding.id);
+      return true;
+    });
+  }
+
+  private async bindingsListing(
+    user: ZaruUser,
+    server: string,
+    tenant: Record<string, string>,
   ): Promise<Array<{ id: string; serviceUrl?: string }>> {
     const response = await this.fetchImpl(resolveUrl(this.baseUrl, "/v1/credentials"), {
       method: "GET",
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${user.token}`,
+        ...tenant,
       },
       signal: AbortSignal.timeout(PROFILE_READ_TIMEOUT_MS),
     });
     const body = tryParseJson(await response.text());
     const credentials = isPlainObject(body) ? body.credentials : undefined;
     if (!response.ok || !Array.isArray(credentials)) {
-      throw new Error(`AEGIS credential listing failed: ${response.status}`);
+      throw new Error(
+        `AEGIS credential listing failed${tenant["X-Tenant-Id"] ? ` in ${tenant["X-Tenant-Id"]}` : ""}: ${response.status}`,
+      );
     }
     return credentials.flatMap((binding) => {
       if (!isPlainObject(binding)) return [];
@@ -1257,6 +1310,7 @@ export class OrchestratorClient {
           headers: {
             Accept: "application/json",
             Authorization: `Bearer ${user.token}`,
+            ...activeTenantHeaders(user),
           },
           signal: AbortSignal.timeout(PROFILE_READ_TIMEOUT_MS),
         },
@@ -1409,6 +1463,10 @@ export class OrchestratorClient {
           // tenant from its claims rather than defaulting to a global
           // singleton.
           Authorization: `Bearer ${user.token}`,
+          // The session acts in the active team tenant: the orchestrator's
+          // attest switches to it (`attest_team_tenant`, membership checked)
+          // and lists and invokes in it.
+          ...activeTenantHeaders(user),
         },
         body: JSON.stringify({
           workload_id: `zaru:${user.userId}:${sessionId}`,
