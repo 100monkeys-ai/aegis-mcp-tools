@@ -193,6 +193,7 @@ test("a person listed a tool that their chosen context also lists sees it once",
   orchestrator.listContextTools = async () => ({
     tools: [GITHUB_ISSUES, tool("github.get_me")],
     unlisted: [],
+    stale: [],
   });
   const user = person("user-g2", "aegis_key_with_github");
   const server = streamableHttp.createMcpServerForUser(user, new Set(), "listing", orchestrator, {

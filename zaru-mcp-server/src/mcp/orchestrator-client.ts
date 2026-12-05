@@ -181,12 +181,79 @@ export interface UnlistedContext {
   profile?: string;
   code: string;
   message: string;
+  /** The wait the server asked for (a 429's `Retry-After`), in seconds. */
+  retry_after_seconds?: number;
 }
 
-/** A conversation's context listing: the tools, and what could not be listed. */
+/**
+ * The `_meta` key of a `tools/list` answer naming each chosen own server
+ * whose tools are offered from its last good listing, because listing it
+ * now failed or it asked to wait (arc own-servers-antifragile (b); AEGIS
+ * ADR-137 R6, R8): told with that listing's age and why, never passed off
+ * as a fresh listing.
+ */
+export const STALE_META_KEY = "myzaru.com/stale";
+
+/** One own server offered from its last good listing, and why. */
+export interface StaleContext {
+  server: string;
+  binding_id?: string;
+  listed_at?: string;
+  age_seconds: number;
+  code: string;
+  message: string;
+  retry_after_seconds?: number;
+}
+
+/**
+ * A conversation's context listing: the tools, what could not be listed,
+ * and what is offered from an earlier listing.
+ */
 export interface ContextToolListing {
   tools: AegisToolDefinition[];
   unlisted: UnlistedContext[];
+  stale: StaleContext[];
+}
+
+function waitOf(value: unknown): { retry_after_seconds?: number } {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? { retry_after_seconds: Math.round(value) }
+    : {};
+}
+
+/**
+ * The `stale` entries of a context-tools answer: each with a string
+ * `server`, `code` and `message` and a numeric `age_seconds`; an entry of
+ * another shape is dropped.
+ */
+function staleOf(payload: unknown): StaleContext[] {
+  if (!payload || typeof payload !== "object") return [];
+  const entries = (payload as Record<string, unknown>).stale;
+  if (!Array.isArray(entries)) return [];
+  return entries.flatMap((entry): StaleContext[] => {
+    if (!entry || typeof entry !== "object") return [];
+    const { server, binding_id, listed_at, age_seconds, code, message, retry_after_seconds } =
+      entry as Record<string, unknown>;
+    if (
+      typeof server !== "string" ||
+      typeof code !== "string" ||
+      typeof message !== "string" ||
+      typeof age_seconds !== "number"
+    ) {
+      return [];
+    }
+    return [
+      {
+        server,
+        ...(typeof binding_id === "string" ? { binding_id } : {}),
+        ...(typeof listed_at === "string" ? { listed_at } : {}),
+        age_seconds,
+        code,
+        message,
+        ...waitOf(retry_after_seconds),
+      },
+    ];
+  });
 }
 
 /**
@@ -200,7 +267,10 @@ function unlistedOf(payload: unknown): UnlistedContext[] {
   if (!Array.isArray(entries)) return [];
   return entries.flatMap((entry) => {
     if (!entry || typeof entry !== "object") return [];
-    const { server, binding_id, code, message } = entry as Record<string, unknown>;
+    const { server, binding_id, code, message, retry_after_seconds } = entry as Record<
+      string,
+      unknown
+    >;
     if (typeof server !== "string" || typeof code !== "string" || typeof message !== "string") {
       return [];
     }
@@ -210,6 +280,7 @@ function unlistedOf(payload: unknown): UnlistedContext[] {
         ...(typeof binding_id === "string" ? { binding_id } : {}),
         code,
         message,
+        ...waitOf(retry_after_seconds),
       },
     ];
   });
@@ -229,7 +300,13 @@ export function unlistedByFailure(
     error instanceof OrchestratorInvokeError
       ? relayFailure(error.route, error.status, error.body, error.retryAfter)
       : { code: INVOKE_FAILED_CODE, message: "AEGIS context listing failed: no answer" };
-  const reason = { code: relayed.code, message: relayed.message };
+  const reason = {
+    code: relayed.code,
+    message: relayed.message,
+    ...(error instanceof OrchestratorInvokeError && error.retryAfter !== null
+      ? waitOf(Number(error.retryAfter))
+      : {}),
+  };
   if ("profile" in choice) return [{ profile: choice.profile, ...reason }];
   return Object.entries(choice.contexts).flatMap(([server, chosen]) => {
     const bindings = typeof chosen === "string" ? [chosen] : Array.isArray(chosen) ? chosen : [];
@@ -1100,7 +1177,7 @@ export class OrchestratorClient {
       );
     }
     const answer = await response.json();
-    return { tools: normalizeToolList(answer), unlisted: unlistedOf(answer) };
+    return { tools: normalizeToolList(answer), unlisted: unlistedOf(answer), stale: staleOf(answer) };
   }
 
   /**
