@@ -125,7 +125,7 @@ export class ApiKeyRefusal extends Error {
  */
 export function keyWorkspaceOf(identity: ApiKeyIdentity): string | undefined {
   const workspace = identity.workspace;
-  void workspace;
+  if (typeof workspace === "string" && workspace.length > 0) return workspace;
   return identity.tenant_id ?? undefined;
 }
 
@@ -194,7 +194,7 @@ export async function validateApiKeyWithOrchestrator(
         refusal?.error === "key_workspace_not_member" &&
         typeof refusal.message === "string"
       ) {
-        void ApiKeyRefusal;
+        throw new ApiKeyRefusal(403, refusal.message);
       }
     }
     if (response.status === 401 || response.status === 403) {
