@@ -26,6 +26,8 @@ export interface Env {
   // Optional, read when set; none is set by the pod today.
   KEYCLOAK_SYSTEM_ISSUER?: string;
   KEYCLOAK_TRUSTED_ISSUERS?: string;
+  /** The resource MCP clients' OAuth tokens are bound to; default https://mcp.myzaru.com/mcp/v1. */
+  ZARU_MCP_RESOURCE?: string;
   AEGIS_TOOL_DISCOVERY_URL?: string;
   AEGIS_TOOL_CACHE_TTL_MS?: string;
   LOG_TOOL_ARGS?: string;

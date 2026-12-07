@@ -15,6 +15,12 @@ export const EXECUTION_STREAM_ROUTE = "/proxy/v1/executions/:executionId/stream"
 export const EXECUTION_STREAM_PATTERN =
   /^\/proxy\/v1\/executions\/([^/]+)\/stream$/;
 
+/** RFC 9728 protected-resource metadata: the path-inserted form for MCP_PATH, and the root. */
+export const PROTECTED_RESOURCE_PATHS: readonly string[] = [
+  `/.well-known/oauth-protected-resource${MCP_PATH}`,
+  "/.well-known/oauth-protected-resource",
+];
+
 export const HEALTH_BODY = { status: "ok" } as const;
 
 /** Response headers of the execution SSE proxy. */
