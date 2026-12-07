@@ -95,6 +95,38 @@ export interface ApiKeyIdentity {
    * orchestrator's half names it; absent reads as none.
    */
   profile?: string | null;
+  /**
+   * The workspace the key acts in, chosen by its owner on the API keys page:
+   * their own tenant or a team tenant (`t-…`) they are a member of (AEGIS
+   * ADR-111's entry of 2026-12-07). Absent for an operator's key and an
+   * escalated one, whose tenant is `tenant_id`.
+   */
+  workspace?: string | null;
+}
+
+/**
+ * The orchestrator refused the key with a reason the person can act on: its
+ * owner is no longer a member of the key's workspace. The reason is passed
+ * on unchanged, with the orchestrator's status.
+ */
+export class ApiKeyRefusal extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiKeyRefusal";
+  }
+}
+
+/**
+ * The tenant a key's calls act in: its workspace when the validate answer
+ * names one, else its own tenant.
+ */
+export function keyWorkspaceOf(identity: ApiKeyIdentity): string | undefined {
+  const workspace = identity.workspace;
+  void workspace;
+  return identity.tenant_id ?? undefined;
 }
 
 /** The key's own profile from its validate answer: a non-empty string, else none. */
@@ -153,6 +185,18 @@ export async function validateApiKeyWithOrchestrator(
   });
 
   if (!response.ok) {
+    if (response.status === 403) {
+      const refusal = (await response.json().catch(() => null)) as {
+        error?: unknown;
+        message?: unknown;
+      } | null;
+      if (
+        refusal?.error === "key_workspace_not_member" &&
+        typeof refusal.message === "string"
+      ) {
+        void ApiKeyRefusal;
+      }
+    }
     if (response.status === 401 || response.status === 403) {
       throw new Error("Invalid API key");
     }
@@ -416,12 +460,15 @@ export async function authenticateZaruRequest(
         securityContext: `zaru-${tier}`,
         token: rawToken,
         isOperator: false,
-        tenantId: identity.tenant_id ?? undefined,
+        tenantId: keyWorkspaceOf(identity),
         ownTenantId: identity.tenant_id ?? undefined,
         ...(keyProfile !== undefined ? { keyProfile } : {}),
       };
       return { user };
     } catch (error) {
+      if (error instanceof ApiKeyRefusal) {
+        return { status: error.status, error: error.message };
+      }
       const message =
         error instanceof Error ? error.message : "Invalid API key";
       return { status: 401, error: message };

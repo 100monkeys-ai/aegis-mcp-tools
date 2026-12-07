@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { OrchestratorClient } from "../src/mcp/orchestrator-client.js";
+import {
+  authenticateZaruRequest,
+  validateApiKeyWithOrchestrator,
+  type ApiKeyIdentity,
+} from "../src/middleware/auth.js";
 
 /**
  * Every orchestrator call the server makes for a person acts in the person's
@@ -157,4 +162,75 @@ test("the caller's own tenant is never named, though it is a t- tenant (an API k
   );
   const attest = calls.find((c) => c.url.endsWith("/v1/seal/attest"));
   assert.equal(attest?.tenant, undefined);
+});
+
+// ── An API key acts in the workspace its owner selected (AEGIS ADR-111's
+// entry of 2026-12-07; Zaru ADR-0071's Update of the same date) ──────────
+
+/** The caller the server resolves for a key whose validate answer is `answer`. */
+async function keyUser(answer: Partial<ApiKeyIdentity>, headers: Record<string, string> = {}) {
+  const result = await authenticateZaruRequest(
+    { authorization: "Bearer aegis_workspace_key", ...headers },
+    {},
+    async () => {
+      throw new Error("no JWT is verified for a key");
+    },
+    async () => ({
+      user_id: "d7f81700-35d3-49b6-b237-c391ccc19035",
+      tenant_id: PERSONAL,
+      aegis_role: null,
+      zaru_tier: "business",
+      scopes: [],
+      ...answer,
+    }),
+  );
+  assert.ok("user" in result, JSON.stringify(result));
+  return result.user;
+}
+
+test("a key in a team workspace is served in the team: its session is attested with X-Tenant-Id", async () => {
+  const keyed = await keyUser({ workspace: TEAM });
+  assert.equal(keyed.tenantId, TEAM);
+  assert.equal(keyed.ownTenantId, PERSONAL);
+  const calls: Call[] = [];
+  await client(calls).invokeTool(keyed, "aegis.agent.list", {}, "r");
+  await client(calls).listTools(keyed);
+  assert.equal(calls.find((c) => c.url.endsWith("/v1/seal/attest"))?.tenant, TEAM);
+  assert.equal(calls.find((c) => c.url.endsWith("/v1/seal/tools"))?.tenant, TEAM);
+});
+
+test("a key in its owner's own workspace attests with no X-Tenant-Id", async () => {
+  for (const answer of [{ workspace: PERSONAL }, {}]) {
+    const keyed = await keyUser(answer);
+    assert.equal(keyed.tenantId, PERSONAL);
+    const calls: Call[] = [];
+    await client(calls).invokeTool(keyed, "aegis.agent.list", {}, "r");
+    assert.equal(calls.find((c) => c.url.endsWith("/v1/seal/attest"))?.tenant, undefined);
+  }
+});
+
+test("a key's workspace is not moved by x-zaru-active-tenant", async () => {
+  const keyed = await keyUser({ workspace: PERSONAL }, { "x-zaru-active-tenant": TEAM });
+  assert.equal(keyed.tenantId, PERSONAL);
+});
+
+test("a key whose owner left its workspace is refused 403 with the orchestrator's reason", async () => {
+  const reason =
+    "This key acts in the team workspace Platform, which you are no longer a member of. Choose another workspace for it on the API keys page in Zaru.";
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    jsonResponse({ error: "key_workspace_not_member", message: reason }, 403)) as typeof fetch;
+  try {
+    const result = await authenticateZaruRequest(
+      { authorization: "Bearer aegis_former_key" },
+      {},
+      async () => {
+        throw new Error("no JWT is verified for a key");
+      },
+      validateApiKeyWithOrchestrator,
+    );
+    assert.deepEqual(result, { status: 403, error: reason });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
