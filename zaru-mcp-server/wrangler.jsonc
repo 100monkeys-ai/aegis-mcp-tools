@@ -44,6 +44,7 @@
         "JWKS_URI": "https://auth.myzaru.com/realms/zaru-consumer/protocol/openid-connect/certs",
         "EXPECTED_AUDIENCE": "zaru-client",
         "ZARU_MCP_RESOURCE": "https://mcp.myzaru.com/mcp/v1",
+        "ZARU_FIRST_PARTY_CLIENTS": "zaru-client,aegis-cli,carbon-forge",
         "LOG_LEVEL": "info"
       }
     },
@@ -57,6 +58,7 @@
         "JWKS_URI": "https://auth.myzaru.com/realms/zaru-consumer/protocol/openid-connect/certs",
         "EXPECTED_AUDIENCE": "zaru-client",
         "ZARU_MCP_RESOURCE": "https://mcp.myzaru.com/mcp/v1",
+        "ZARU_FIRST_PARTY_CLIENTS": "zaru-client,aegis-cli,carbon-forge",
         "LOG_LEVEL": "info"
       }
     }

@@ -28,6 +28,8 @@ export interface Env {
   KEYCLOAK_TRUSTED_ISSUERS?: string;
   /** The resource MCP clients' OAuth tokens are bound to; default https://mcp.myzaru.com/mcp/v1. */
   ZARU_MCP_RESOURCE?: string;
+  /** The consumer realm's own clients, comma-separated; another client's token is accepted only as an MCP connection's. */
+  ZARU_FIRST_PARTY_CLIENTS?: string;
   AEGIS_TOOL_DISCOVERY_URL?: string;
   AEGIS_TOOL_CACHE_TTL_MS?: string;
   LOG_TOOL_ARGS?: string;

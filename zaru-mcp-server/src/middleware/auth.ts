@@ -397,6 +397,73 @@ function buildTrustedIssuers(): Map<
 
 const jwksByIssuer = buildTrustedIssuers();
 
+// ── Enterprise tenants' and teams' realms (Zaru ADR-0088 Q4) ───────────────
+
+/** The realm-name prefixes of the families trusted for MCP connections. */
+const REALM_FAMILY_PREFIXES = ["tenant-", "team-"] as const;
+
+/** A tenant slug: RFC 1123 label, as the orchestrator's `TenantId`. */
+const TENANT_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** At most this many family realms' key sets are held; the oldest is dropped. */
+const FAMILY_KEY_SET_LIMIT = 256;
+
+const familyKeySets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+
+/**
+ * Whether `issuer` is a realm of a family on the consumer realm's Keycloak
+ * (`tenant-{slug}`, `team-{slug}`). Unless KEYCLOAK_TRUSTED_ISSUERS names it,
+ * its token is accepted only as an MCP connection's.
+ */
+export function isRealmFamilyIssuer(issuer: unknown): issuer is string {
+  if (typeof issuer !== "string") return false;
+  const head = `${keycloakHost}/realms/`;
+  if (!issuer.startsWith(head)) return false;
+  const name = issuer.slice(head.length);
+  return REALM_FAMILY_PREFIXES.some(
+    (prefix) => name.startsWith(prefix) && TENANT_SLUG.test(name.slice(prefix.length)),
+  );
+}
+
+function familyKeySet(issuer: string): ReturnType<typeof createRemoteJWKSet> {
+  const held = familyKeySets.get(issuer);
+  if (held) return held;
+  if (familyKeySets.size >= FAMILY_KEY_SET_LIMIT) {
+    const oldest = familyKeySets.keys().next().value;
+    if (oldest !== undefined) familyKeySets.delete(oldest);
+  }
+  const keySet = createRemoteJWKSet(new URL(`${issuer}${JWKS_PATH_SUFFIX}`));
+  familyKeySets.set(issuer, keySet);
+  return keySet;
+}
+
+// ── Other clients' tokens (Zaru ADR-0088 O3) ───────────────────────────────
+
+/**
+ * The consumer realm's own clients (`ZARU_FIRST_PARTY_CLIENTS`). A token of
+ * another client is accepted only as an MCP connection's: anonymous
+ * registration lets any client obtain a person's token. Empty: any client.
+ */
+function firstPartyClients(): string[] {
+  return (process.env.ZARU_FIRST_PARTY_CLIENTS ?? "")
+    .split(",")
+    .map((client) => client.trim())
+    .filter((client) => client.length > 0);
+}
+
+/** Why verified claims may stand only as a connection's, if they may. */
+function connectionOnlyReason(claims: VerifiedClaims): string | undefined {
+  // A realm named in KEYCLOAK_TRUSTED_ISSUERS keeps every token's path.
+  if (isRealmFamilyIssuer(claims.iss) && !jwksByIssuer.has(claims.iss)) {
+    return "Unauthorized: this realm's tokens are accepted only from a connected MCP client";
+  }
+  const own = firstPartyClients();
+  if (own.length > 0 && typeof claims.azp === "string" && !own.includes(claims.azp)) {
+    return "Unauthorized: this client's token is accepted only as a connected MCP client's";
+  }
+  return undefined;
+}
+
 /** The issuers this server trusts, the consumer realm's first. */
 export function trustedIssuers(): string[] {
   return [...jwksByIssuer.keys()];
@@ -442,7 +509,9 @@ export async function verifyJwtWithJwks(
     throw new Error("Token missing iss claim");
   }
 
-  const jwks = jwksByIssuer.get(unverified.iss);
+  const jwks =
+    jwksByIssuer.get(unverified.iss) ??
+    (isRealmFamilyIssuer(unverified.iss) ? familyKeySet(unverified.iss) : undefined);
   if (!jwks) {
     throw new Error("Untrusted issuer");
   }
@@ -590,6 +659,10 @@ export async function authenticateZaruRequest(
     // An MCP client's OAuth token (Zaru ADR-0088 O4, O6): bound to this
     // resource by its audience, and resolved on every call to the
     // connection's workspace and profile, which the person chose in Zaru.
+    if (!isConnectionToken(claims)) {
+      const reason = connectionOnlyReason(claims);
+      if (reason !== undefined) return { status: 401, error: reason };
+    }
     if (isConnectionToken(claims)) {
       if (!audienceNames(claims.aud, mcpResource())) {
         return {
