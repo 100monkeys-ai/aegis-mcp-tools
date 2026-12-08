@@ -412,8 +412,8 @@ const familyKeySets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
 /**
  * Whether `issuer` is a realm of a family on the consumer realm's Keycloak
- * (`tenant-{slug}`, `team-{slug}`). Its token is accepted only as an MCP
- * connection's.
+ * (`tenant-{slug}`, `team-{slug}`). Unless KEYCLOAK_TRUSTED_ISSUERS names it,
+ * its token is accepted only as an MCP connection's.
  */
 export function isRealmFamilyIssuer(issuer: unknown): issuer is string {
   if (typeof issuer !== "string") return false;
@@ -453,7 +453,8 @@ function firstPartyClients(): string[] {
 
 /** Why verified claims may stand only as a connection's, if they may. */
 function connectionOnlyReason(claims: VerifiedClaims): string | undefined {
-  if (isRealmFamilyIssuer(claims.iss)) {
+  // A realm named in KEYCLOAK_TRUSTED_ISSUERS keeps every token's path.
+  if (isRealmFamilyIssuer(claims.iss) && !jwksByIssuer.has(claims.iss)) {
     return "Unauthorized: this realm's tokens are accepted only from a connected MCP client";
   }
   const own = firstPartyClients();
