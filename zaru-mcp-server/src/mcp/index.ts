@@ -1,6 +1,7 @@
 import type { Response } from "express";
 import { ZaruRequest } from "../middleware/auth.js";
 import { OrchestratorClient } from "./orchestrator-client.js";
+import { SERVER_INFO } from "./server-info.js";
 
 const orchestratorClient = new OrchestratorClient();
 
@@ -92,10 +93,7 @@ export async function handleMcpRequest(req: ZaruRequest, res: Response) {
             listChanged: true,
           },
         },
-        serverInfo: {
-          name: "zaru-mcp-server",
-          version: "1.2.0-beta",
-        },
+        serverInfo: { ...SERVER_INFO },
         instructions: "This MCP endpoint proxies AEGIS tools over SEAL v1.",
         _meta: {
           seal: {

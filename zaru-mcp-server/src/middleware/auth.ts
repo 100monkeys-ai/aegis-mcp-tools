@@ -792,6 +792,7 @@ export function protectedResourceMetadataUrl(resource: string = mcpResource()): 
 export function protectedResourceMetadata(): Record<string, unknown> {
   return {
     resource: mcpResource(),
+    resource_name: "Zaru",
     authorization_servers: trustedIssuers(),
     bearer_methods_supported: ["header"],
     scopes_supported: [CONNECTION_SCOPE, "offline_access"],
