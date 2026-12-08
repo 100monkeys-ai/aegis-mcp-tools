@@ -8,6 +8,7 @@ import {
 import type { ZaruRequest, ZaruUser } from "../middleware/auth.js";
 import { OrchestratorClient } from "./orchestrator-client.js";
 import { logInfo } from "../logging.js";
+import { SERVER_INFO } from "./server-info.js";
 
 const orchestratorClient = new OrchestratorClient();
 
@@ -26,10 +27,7 @@ const sessions = new Map<string, SseSession>();
  */
 function createMcpServerForUser(user: ZaruUser, requestId?: string): McpServer {
   const mcpServer = new McpServer(
-    {
-      name: "zaru-mcp-server",
-      version: "1.2.0-beta",
-    },
+    { ...SERVER_INFO },
     {
       capabilities: {
         tools: {

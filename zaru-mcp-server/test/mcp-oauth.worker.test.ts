@@ -160,6 +160,7 @@ for (const path of ["/.well-known/oauth-protected-resource/mcp/v1", "/.well-know
     assert.match(response.headers.get("content-type") ?? "", /application\/json/);
     assert.deepEqual(await response.json(), {
       resource: RESOURCE,
+      resource_name: "Zaru",
       authorization_servers: [`${stubUrl}/realms/zaru-consumer`, `${stubUrl}/realms/tenant-acme`],
       bearer_methods_supported: ["header"],
       scopes_supported: ["zaru-mcp", "offline_access"],

@@ -36,6 +36,7 @@ import {
 } from "../prompts/index.js";
 import { searchDocs } from "../docs/index.js";
 import { logError, logWarn } from "../logging.js";
+import { SERVER_INFO } from "./server-info.js";
 
 const orchestratorClient = new OrchestratorClient();
 
@@ -1806,10 +1807,7 @@ export function createMcpServerForUser(
       : requestContext;
   const reachesNoConnection = keyReachesNoConnection(user, context);
   const mcpServer = new McpServer(
-    {
-      name: "zaru-mcp-server",
-      version: "1.2.0-beta",
-    },
+    { ...SERVER_INFO },
     {
       capabilities: {
         tools: {
