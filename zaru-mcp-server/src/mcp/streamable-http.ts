@@ -1110,9 +1110,16 @@ export function contextChosen(contexts: ContextChoices | undefined): boolean {
 /** The tool name prefixes that need no connection. */
 const NO_CONNECTION_PREFIXES = ["aegis.", "web."] as const;
 
-/** Whether a request on `user` is a key's that reaches none of the person's connections. */
+/**
+ * Whether a request on `user` is a key's, or an MCP connection's (Zaru
+ * ADR-0088 O5), that reaches none of the person's connections.
+ */
 export function keyReachesNoConnection(user: ZaruUser, context: McpRequestContext): boolean {
-  return isApiKey(user.token) && context.profile === undefined && !contextChosen(context.contexts);
+  return (
+    (isApiKey(user.token) || user.connection !== undefined) &&
+    context.profile === undefined &&
+    !contextChosen(context.contexts)
+  );
 }
 
 /** `tools` less every tool of a connection family. */

@@ -1,12 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { NextFunction, Response } from "express";
-import { createZaruAuthMiddleware, isApiKey } from "../src/middleware/auth.js";
+import {
+  authenticateZaruRequest,
+  ConnectionRefusal,
+  createZaruAuthMiddleware,
+  isApiKey,
+  mcpResource,
+} from "../src/middleware/auth.js";
 
 function createResponseRecorder() {
   return {
     statusCode: 200,
     body: undefined as unknown,
+    headers: {} as Record<string, string>,
+    setHeader(name: string, value: string) {
+      this.headers[name.toLowerCase()] = value;
+      return this;
+    },
     status(code: number) {
       this.statusCode = code;
       return this;
@@ -15,7 +26,7 @@ function createResponseRecorder() {
       this.body = payload;
       return this;
     },
-  } as Response & { statusCode: number; body: unknown };
+  } as Response & { statusCode: number; body: unknown; headers: Record<string, string> };
 }
 
 // ── JWT Auth Tests ──────────────────────────────────────────────────────────
@@ -252,6 +263,83 @@ test("auth middleware rejects request with no token", async () => {
 
   assert.equal(nextCalled, false);
   assert.equal(res.statusCode, 401);
+  assert.equal(
+    res.headers["www-authenticate"],
+    'Bearer realm="Zaru MCP", resource_metadata="https://mcp.myzaru.com/.well-known/oauth-protected-resource/mcp/v1", scope="zaru-mcp offline_access"',
+  );
+});
+
+// ── MCP clients connected by OAuth ─────────────────────────────────────────
+
+const neverValidated = async () => {
+  throw new Error("no API key here");
+};
+
+test("a connection token naming this resource is resolved with its own token and acts in its workspace", async () => {
+  const seen: string[] = [];
+  const result = await authenticateZaruRequest(
+    { authorization: "Bearer conn-token" },
+    {},
+    async () => ({ sub: "p-1", zaru_tier: "pro", tenant_id: "u-p-1", scope: "openid zaru-mcp", aud: [mcpResource(), "account"] }),
+    neverValidated,
+    async (token) => {
+      seen.push(token);
+      return { connection_id: "c-1", user_id: "p-1", client_name: "Gemini", workspace: "t-team", profile: "prof-1" };
+    },
+  );
+  assert.deepEqual(seen, ["conn-token"]);
+  assert.ok("user" in result);
+  assert.equal(result.user.tenantId, "t-team");
+  assert.equal(result.user.ownTenantId, "u-p-1");
+  assert.equal(result.user.keyProfile, "prof-1");
+  assert.deepEqual(result.user.connection, { id: "c-1", clientName: "Gemini" });
+});
+
+test("a connection token not naming this resource is refused 401 and never resolved", async () => {
+  let resolved = false;
+  const result = await authenticateZaruRequest(
+    { authorization: "Bearer conn-token" },
+    {},
+    async () => ({ sub: "p-1", scope: "zaru-mcp", aud: "account" }),
+    neverValidated,
+    async () => {
+      resolved = true;
+      throw new Error("not reached");
+    },
+  );
+  assert.equal(resolved, false);
+  assert.ok("status" in result);
+  assert.equal(result.status, 401);
+});
+
+test("the orchestrator's refusal of a connection is passed on", async () => {
+  const result = await authenticateZaruRequest(
+    { authorization: "Bearer conn-token" },
+    {},
+    async () => ({ sub: "p-1", scope: "zaru-mcp", aud: mcpResource() }),
+    neverValidated,
+    async () => {
+      throw new ConnectionRefusal(403, "You left the team.");
+    },
+  );
+  assert.deepEqual(result, { status: 403, error: "You left the team." });
+});
+
+test("a token without the connection scope is never resolved", async () => {
+  let resolved = false;
+  const result = await authenticateZaruRequest(
+    { authorization: "Bearer web-token" },
+    {},
+    async () => ({ sub: "p-1", zaru_tier: "free", scope: "openid profile" }),
+    neverValidated,
+    async () => {
+      resolved = true;
+      throw new Error("not reached");
+    },
+  );
+  assert.equal(resolved, false);
+  assert.ok("user" in result);
+  assert.equal(result.user.connection, undefined);
 });
 
 // ── API Key Detection Tests ─────────────────────────────────────────────────

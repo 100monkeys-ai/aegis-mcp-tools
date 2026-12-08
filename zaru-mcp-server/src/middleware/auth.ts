@@ -34,6 +34,13 @@ export interface ZaruUser {
    * lists it no connection family's tool and forwards no profile (D1, D3).
    */
   keyProfile?: string;
+  /**
+   * Present when the credential is an MCP client's OAuth token (Zaru
+   * ADR-0088 O6): the connection the orchestrator resolved for this call.
+   * Like an API key, it acts in the workspace chosen for it in Zaru and
+   * reaches a connection only under its profile (`keyProfile`).
+   */
+  connection?: { id: string; clientName?: string };
 }
 
 export interface ZaruRequest extends Request {
@@ -61,6 +68,8 @@ export type VerifiedClaims = JWTPayload & {
    * belong to.
    */
   team_memberships?: string[];
+  azp?: string;
+  scope?: string;
 };
 
 export type JwtVerifier = (token: string) => Promise<VerifiedClaims>;
@@ -214,6 +223,93 @@ export async function validateApiKeyWithOrchestrator(
   return body;
 }
 
+// ── MCP connections by OAuth (Zaru ADR-0088) ───────────────────────────────
+
+/** The client scope every MCP client connected by OAuth holds. */
+export const CONNECTION_SCOPE = "zaru-mcp";
+
+/**
+ * The resource this server is: Zaru's MCP endpoint, the `aud` a
+ * connection's token must name (RFC 8707, RFC 9728).
+ */
+export function mcpResource(): string {
+  return process.env.ZARU_MCP_RESOURCE || "https://mcp.myzaru.com/mcp/v1";
+}
+
+/** Whether verified claims are an MCP connection's token. */
+export function isConnectionToken(claims: { scope?: unknown }): boolean {
+  return (
+    typeof claims.scope === "string" &&
+    claims.scope.split(/\s+/).includes(CONNECTION_SCOPE)
+  );
+}
+
+/** Whether the token's `aud` names `resource`. */
+export function audienceNames(aud: unknown, resource: string): boolean {
+  if (typeof aud === "string") return aud === resource;
+  return Array.isArray(aud) && aud.includes(resource);
+}
+
+/** The orchestrator's answer to `POST /v1/mcp-connections/resolve`. */
+export interface ConnectionIdentity {
+  connection_id: string;
+  user_id: string;
+  client_id?: string;
+  client_name?: string;
+  workspace: string;
+  profile: string | null;
+}
+
+/**
+ * The orchestrator refused the connection: `status` 401 (revoked, so the
+ * client must sign in again) or 403 with the sentence to pass on.
+ */
+export class ConnectionRefusal extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ConnectionRefusal";
+  }
+}
+
+export type ConnectionResolver = (token: string) => Promise<ConnectionIdentity>;
+
+/** Resolve the connection a token is on, with the token itself. */
+export async function resolveConnectionWithOrchestrator(
+  token: string,
+): Promise<ConnectionIdentity> {
+  const orchestratorUrl =
+    process.env.AEGIS_ORCHESTRATOR_URL || "http://localhost:8088";
+  const response = await fetch(`${orchestratorUrl}/v1/mcp-connections/resolve`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: "{}",
+  });
+  if (!response.ok) {
+    const refusal = (await response.json().catch(() => null)) as {
+      error?: unknown;
+      message?: unknown;
+    } | null;
+    if (response.status === 403 && typeof refusal?.message === "string") {
+      throw new ConnectionRefusal(403, refusal.message);
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new ConnectionRefusal(401, "Unauthorized: this connection was revoked; connect again");
+    }
+    throw new Error(`Connection resolve failed: ${response.status}`);
+  }
+  const body = (await response.json()) as ConnectionIdentity;
+  if (!body.user_id || typeof body.workspace !== "string") {
+    throw new Error("Connection resolve response missing user_id or workspace");
+  }
+  return body;
+}
+
 const TOKEN_HEADER = "x-zaru-user-token";
 const TOKEN_QUERY_PARAM = "token";
 
@@ -301,6 +397,11 @@ function buildTrustedIssuers(): Map<
 
 const jwksByIssuer = buildTrustedIssuers();
 
+/** The issuers this server trusts, the consumer realm's first. */
+export function trustedIssuers(): string[] {
+  return [...jwksByIssuer.keys()];
+}
+
 /** Number of remote JWKS key sets this process holds. */
 export function jwksKeySetCount(): number {
   return jwksByIssuer.size;
@@ -383,6 +484,7 @@ export async function authenticateZaruRequest(
   query: Record<string, unknown>,
   verifier: JwtVerifier = verifyJwtWithJwks,
   apiKeyValidator: ApiKeyValidator = validateApiKeyWithOrchestrator,
+  connectionResolver: ConnectionResolver = resolveConnectionWithOrchestrator,
 ): Promise<ZaruAuthResult> {
   let user: ZaruUser;
   // Support token from header (normal requests) or query parameter (SSE GET requests)
@@ -485,6 +587,39 @@ export async function authenticateZaruRequest(
   try {
     const claims = await verifier(rawToken);
 
+    // An MCP client's OAuth token (Zaru ADR-0088 O4, O6): bound to this
+    // resource by its audience, and resolved on every call to the
+    // connection's workspace and profile, which the person chose in Zaru.
+    if (isConnectionToken(claims)) {
+      if (!audienceNames(claims.aud, mcpResource())) {
+        return {
+          status: 401,
+          error: "Unauthorized: the token was not issued for this resource",
+        };
+      }
+      const connection = await connectionResolver(rawToken);
+      const tier = normalizeTier(claims.zaru_tier);
+      const profile =
+        typeof connection.profile === "string" && connection.profile.length > 0
+          ? connection.profile
+          : undefined;
+      user = {
+        userId: claims.sub,
+        tier,
+        securityContext: mapTierToSecurityContext(tier),
+        token: rawToken,
+        isOperator: false,
+        tenantId: connection.workspace,
+        ownTenantId: claims.tenant_id ?? undefined,
+        connection: {
+          id: connection.connection_id,
+          ...(connection.client_name ? { clientName: connection.client_name } : {}),
+        },
+        ...(profile !== undefined ? { keyProfile: profile } : {}),
+      };
+      return { user };
+    }
+
     const jwtTenantId = claims.tenant_id ?? undefined;
     const activeTenantHeader = headers["x-zaru-active-tenant"] as
       | string
@@ -537,6 +672,9 @@ export async function authenticateZaruRequest(
 
     return { user };
   } catch (error) {
+    if (error instanceof ConnectionRefusal) {
+      return { status: error.status, error: error.message };
+    }
     const message = error instanceof Error ? error.message : "Invalid token";
     const status = message.startsWith("Unsupported zaru_tier") ? 403 : 401;
     return { status, error: message };
@@ -546,6 +684,7 @@ export async function authenticateZaruRequest(
 export function createZaruAuthMiddleware(
   verifier: JwtVerifier = verifyJwtWithJwks,
   apiKeyValidator: ApiKeyValidator = validateApiKeyWithOrchestrator,
+  connectionResolver: ConnectionResolver = resolveConnectionWithOrchestrator,
 ) {
   return async (req: ZaruRequest, res: Response, next: NextFunction) => {
     const result = await authenticateZaruRequest(
@@ -553,14 +692,40 @@ export function createZaruAuthMiddleware(
       req.query,
       verifier,
       apiKeyValidator,
+      connectionResolver,
     );
     if ("user" in result) {
       req.zaruUser = result.user;
       next();
       return;
     }
+    if (result.status === 401) {
+      res.setHeader("WWW-Authenticate", wwwAuthenticate());
+    }
     res.status(result.status).json({ error: result.error });
   };
 }
 
 export const zaruAuthMiddleware = createZaruAuthMiddleware();
+
+/** The path of this resource's metadata, the RFC 9728 path-inserted form. */
+export function protectedResourceMetadataUrl(resource: string = mcpResource()): string {
+  const url = new URL(resource);
+  const path = url.pathname === "/" ? "" : url.pathname;
+  return `${url.origin}/.well-known/oauth-protected-resource${path}`;
+}
+
+/** RFC 9728 protected-resource metadata for this server (Zaru ADR-0088 O2). */
+export function protectedResourceMetadata(): Record<string, unknown> {
+  return {
+    resource: mcpResource(),
+    authorization_servers: trustedIssuers(),
+    bearer_methods_supported: ["header"],
+    scopes_supported: [CONNECTION_SCOPE, "offline_access"],
+  };
+}
+
+/** The challenge every 401 on the MCP endpoint carries (Zaru ADR-0088 O2). */
+export function wwwAuthenticate(): string {
+  return `Bearer realm="Zaru MCP", resource_metadata="${protectedResourceMetadataUrl()}", scope="${CONNECTION_SCOPE} offline_access"`;
+}

@@ -17,6 +17,7 @@ import {
   HEALTH_PATH,
   MCP_PATH,
   NO_UPSTREAM_BODY_ERROR,
+  PROTECTED_RESOURCE_PATHS,
   STREAM_TERMINATED_FRAME,
   executionStreamFailure,
   upstreamStatusFailure,
@@ -24,6 +25,8 @@ import {
 import { log } from "./logging.js";
 import {
   authenticateZaruRequest,
+  protectedResourceMetadata,
+  wwwAuthenticate,
   type ZaruRequestHeaders,
   type ZaruUser,
 } from "./middleware/auth.js";
@@ -75,7 +78,10 @@ async function authenticate(
     Object.fromEntries(url.searchParams),
   );
   if ("user" in result) return { user: result.user };
-  return { refusal: json({ error: result.error }, result.status) };
+  const refusal = json({ error: result.error }, result.status);
+  // Every 401 sends the client to OAuth (Zaru ADR-0088 O2).
+  if (result.status === 401) refusal.headers.set("WWW-Authenticate", wwwAuthenticate());
+  return { refusal };
 }
 
 async function handleMcpPost(
@@ -176,6 +182,13 @@ async function route(
 
   if (pathname === HEALTH_PATH && (method === "GET" || method === "HEAD")) {
     return json(HEALTH_BODY);
+  }
+
+  if (
+    PROTECTED_RESOURCE_PATHS.includes(pathname) &&
+    (method === "GET" || method === "HEAD")
+  ) {
+    return json(protectedResourceMetadata());
   }
 
   const streamMatch = EXECUTION_STREAM_PATTERN.exec(pathname);

@@ -1,6 +1,10 @@
 import express from "express";
 import cors from "cors";
-import { zaruAuthMiddleware, type ZaruRequest } from "./middleware/auth.js";
+import {
+  protectedResourceMetadata,
+  zaruAuthMiddleware,
+  type ZaruRequest,
+} from "./middleware/auth.js";
 import {
   requestIdMiddleware,
   accessLogMiddleware,
@@ -18,6 +22,7 @@ import {
   HEALTH_BODY,
   HEALTH_PATH,
   MCP_PATH,
+  PROTECTED_RESOURCE_PATHS,
   NO_UPSTREAM_BODY_ERROR,
   STREAM_TERMINATED_FRAME,
   executionStreamFailure,
@@ -108,6 +113,13 @@ app.get(
 );
 
 // StreamableHTTP transport (ADR-071 recommended)
+// RFC 9728 protected-resource metadata (Zaru ADR-0088 O2), unauthenticated.
+for (const path of PROTECTED_RESOURCE_PATHS) {
+  app.get(path, (_req, res) => {
+    res.json(protectedResourceMetadata());
+  });
+}
+
 app.post(MCP_PATH, zaruAuthMiddleware, handleStreamableHttp);
 app.get(MCP_PATH, zaruAuthMiddleware, handleStreamableHttpGet);
 app.delete(MCP_PATH, zaruAuthMiddleware, handleStreamableHttpDelete);
