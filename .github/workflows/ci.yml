@@ -8,11 +8,13 @@ on:
     branches: [main]
     paths:
       - "zaru-mcp-server/**"
+      - "scripts/ci/**"
       - ".github/workflows/ci.yml"
   pull_request:
     branches: [main]
     paths:
       - "zaru-mcp-server/**"
+      - "scripts/ci/**"
       - ".github/workflows/ci.yml"
 
 defaults:
