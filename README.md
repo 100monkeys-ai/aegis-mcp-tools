@@ -1,5 +1,7 @@
 # Zaru MCP Server
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/myzaru-com-guides-one-endpoint-for-every-tool-9112c383/badge.svg)](https://www.tensorblock.co/mcp/servers/myzaru-com-guides-one-endpoint-for-every-tool-9112c383)
+
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
 An MCP-compliant gateway that proxies tool calls to the AEGIS orchestrator
