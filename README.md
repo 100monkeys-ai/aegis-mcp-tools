@@ -34,7 +34,6 @@ MCP Client ──► Zaru MCP Server ──► AEGIS Orchestrator
 
 - **StreamableHTTP transport** (primary) -- `POST /mcp/v1`, `GET /mcp/v1`,
   `DELETE /mcp/v1`
-- **SSE transport** (legacy) -- `GET /mcp/v1/sse`, `POST /mcp/v1/messages`
 - **Execution event proxy** -- `GET /proxy/v1/executions/:executionId/stream`
   (SSE passthrough for the Zaru Glass Laboratory UI)
 - **Health check** -- `GET /health`
@@ -118,10 +117,6 @@ and the same route constants (`src/http/routes.ts`). It serves:
 | `GET`, `DELETE /mcp/v1` | 405 and a no-op, as the container answers |
 | `GET /proxy/v1/executions/:executionId/stream` | The orchestrator's event stream, passed through as the response body |
 
-The legacy SSE transport (`/mcp/v1/sse`, `/mcp/v1/messages`) is not served on
-Workers: its sessions live in one process's memory, and a Worker's requests can
-land in different isolates.
-
 The waiting tools (every tool whose name ends in `.wait`, such as
 `aegis.task.wait` and `aegis.workflow.wait`) wait at most 45 seconds per call
 on the Worker, whatever `timeout_seconds` asks, because an MCP client gives up
@@ -179,7 +174,6 @@ aegis-mcp-tools/
 │   │   │   ├── index.ts              # JSON-RPC request handler
 │   │   │   ├── orchestrator-client.ts # SEAL attestation + tool proxy client
 │   │   │   ├── seal.ts               # Ed25519 key pair and envelope signing
-│   │   │   ├── sse.ts                # SSE transport (legacy)
 │   │   │   ├── streamable-http.ts    # StreamableHTTP transport (primary)
 │   │   │   └── types.ts              # Shared type definitions
 │   │   ├── middleware/

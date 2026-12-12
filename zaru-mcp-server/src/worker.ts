@@ -5,9 +5,7 @@
 //
 // Served here: GET /health; the stateless Streamable HTTP MCP transport on
 // /mcp/v1, through the SDK's Web-standard transport; and the execution SSE
-// proxy, streamed as the Response body. Not served: the legacy SSE transport
-// (`/mcp/v1/sse`, `/mcp/v1/messages`), whose sessions live in one process's
-// memory (ADR-123's delegated ruling on U4: dropped in the Worker port).
+// proxy, streamed as the Response body.
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { Env } from "./env.js";
 import {
