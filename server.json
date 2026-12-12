@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.100monkeys-ai/zaru",
+  "title": "Zaru",
+  "description": "One MCP endpoint for your tools, with a profile per key and approvals for writes.",
+  "version": "1.0.0",
+  "websiteUrl": "https://myzaru.com",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.myzaru.com/mcp/v1",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Optional if your client signs in with OAuth. Otherwise Bearer <API key> from Zaru Web, Settings, API Keys.",
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
