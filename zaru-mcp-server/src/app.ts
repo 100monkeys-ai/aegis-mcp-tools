@@ -9,7 +9,6 @@ import {
   requestIdMiddleware,
   accessLogMiddleware,
 } from "./middleware/request-logging.js";
-import { handleSseConnection, handleSseMessage } from "./mcp/sse.js";
 import {
   handleStreamableHttp,
   handleStreamableHttpGet,
@@ -124,9 +123,6 @@ app.post(MCP_PATH, zaruAuthMiddleware, handleStreamableHttp);
 app.get(MCP_PATH, zaruAuthMiddleware, handleStreamableHttpGet);
 app.delete(MCP_PATH, zaruAuthMiddleware, handleStreamableHttpDelete);
 
-// Legacy SSE transport (backward compatibility)
-app.get("/mcp/v1/sse", zaruAuthMiddleware, handleSseConnection);
-app.post("/mcp/v1/messages", handleSseMessage);
 
 app.get(HEALTH_PATH, (_req, res) => {
   res.json(HEALTH_BODY);

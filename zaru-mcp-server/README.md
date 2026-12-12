@@ -6,9 +6,8 @@ and hosts the canonical Zaru system prompts.
 
 ## Features
 
-- **StreamableHTTP + SSE MCP transports** --
-  StreamableHTTP (primary) with session management;
-  SSE (legacy) for backward-compatible clients
+- **StreamableHTTP MCP transport** --
+  with session management
 - **Dual authentication** --
   Keycloak JWT (Zaru consumer client) or AEGIS API key
   (`aegis_`-prefixed tokens validated against the orchestrator)
@@ -42,13 +41,6 @@ and hosts the canonical Zaru system prompts.
   or 405 if no session)
 - `DELETE /mcp/v1` --
   Clean up an MCP session by `Mcp-Session-Id` header
-
-### SSE (Legacy)
-
-- `GET /mcp/v1/sse` --
-  Establish SSE session; sends `endpoint` event with POST URL
-- `POST /mcp/v1/messages?sessionId=<id>` --
-  Receive JSON-RPC messages for an SSE session
 
 ### Execution Streaming
 
