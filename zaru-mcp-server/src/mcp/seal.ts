@@ -15,25 +15,50 @@ export interface ZaruSealSession {
   expiresAt: number;
 }
 
-function sortRecursively(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortRecursively);
-  }
+/** The largest magnitude an I-JSON number may have (RFC 7493 section 2.2). */
+const IJSON_LIMIT = Number.MAX_SAFE_INTEGER;
 
-  if (value && typeof value === "object") {
-    return Object.keys(value as Record<string, unknown>)
-      .sort()
-      .reduce<Record<string, unknown>>((acc, key) => {
-        acc[key] = sortRecursively((value as Record<string, unknown>)[key]);
-        return acc;
-      }, {});
+/**
+ * Refuses a payload outside I-JSON (RFC 7493): a number that is not finite or
+ * whose magnitude exceeds 2^53 - 1 is never signed (SEAL v1 RFC section 7.3).
+ */
+export function assertIJson(value: unknown, path = "payload"): void {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || Math.abs(value) > IJSON_LIMIT) {
+      throw new Error(
+        `${path} is outside I-JSON: ${value} is not a finite number within +/-(2^53-1)`,
+      );
+    }
+  } else if (Array.isArray(value)) {
+    value.forEach((item, i) => assertIJson(item, `${path}[${i}]`));
+  } else if (value !== null && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) assertIJson(v, `${path}.${k}`);
   }
-
-  return value;
 }
 
-export function stableStringify(value: unknown): string {
-  return JSON.stringify(sortRecursively(value));
+/**
+ * The JSON Canonicalization Scheme (RFC 8785) serialization of a value: names
+ * sorted by UTF-16 code units at every level, ECMAScript number and string
+ * serialization, no whitespace. The string is built here, never through a new
+ * object, which would list integer-like names first in numeric order. A member
+ * whose value is undefined is left out, as JSON.stringify leaves it out.
+ */
+export function canonicalize(value: unknown): string {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new Error(`JCS cannot serialize the number ${value}`);
+  }
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalize).join(",")}]`;
+  }
+  const record = value as Record<string, unknown>;
+  const members = Object.keys(record)
+    .sort()
+    .filter((k) => record[k] !== undefined)
+    .map((k) => `${JSON.stringify(k)}:${canonicalize(record[k])}`);
+  return `{${members.join(",")}}`;
 }
 
 export function createSessionKeyPair(): SessionKeyPair {
@@ -65,8 +90,9 @@ export function buildCanonicalMessage(
     throw new Error(`Invalid SEAL timestamp: ${timestampIso}`);
   }
 
+  assertIJson(payload);
   return Buffer.from(
-    stableStringify({
+    canonicalize({
       payload,
       security_token: securityToken,
       timestamp: timestampUnix,

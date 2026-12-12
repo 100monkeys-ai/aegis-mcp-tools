@@ -5,10 +5,10 @@ import {
   buildCanonicalMessage,
   buildSealEnvelope,
   createSessionKeyPair,
-  stableStringify,
+  canonicalize,
 } from "../src/mcp/seal.js";
 
-test("stableStringify sorts object keys recursively", () => {
+test("canonicalize sorts object keys recursively", () => {
   const value = {
     z: 1,
     a: {
@@ -17,7 +17,7 @@ test("stableStringify sorts object keys recursively", () => {
     },
   };
 
-  assert.equal(stableStringify(value), '{"a":{"b":2,"c":3},"z":1}');
+  assert.equal(canonicalize(value), '{"a":{"b":2,"c":3},"z":1}');
 });
 
 test("buildSealEnvelope produces a verifiable canonical signature", () => {

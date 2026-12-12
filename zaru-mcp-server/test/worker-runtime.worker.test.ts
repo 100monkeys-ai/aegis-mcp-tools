@@ -14,7 +14,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
 import { unstable_dev, type Unstable_DevWorker } from "wrangler";
-import { stableStringify } from "../src/mcp/seal.js";
+import { canonicalize } from "../src/mcp/seal.js";
 
 const EXECUTION_ID = "0b6f5c8e-2f7a-4c1e-9a53-6d2b1f0e4a77";
 const STUB_TOOL = "aegis.stub.echo";
@@ -80,7 +80,7 @@ function startStub(): Promise<void> {
       // The orchestrator's check: the canonical message, signed with the
       // session key the Worker attested (src/mcp/seal.ts).
       const message = Buffer.from(
-        stableStringify({
+        canonicalize({
           payload: envelope.payload,
           security_token: envelope.security_token,
           timestamp: Math.floor(new Date(envelope.timestamp).getTime() / 1000),
