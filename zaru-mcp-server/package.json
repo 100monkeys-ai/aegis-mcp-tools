@@ -35,7 +35,7 @@
     "@types/node": "^24.19.4",
     "ts-node": "^10.9.2",
     "typescript": "^6.0.3",
-    "wrangler": "4.171.0"
+    "wrangler": "4.172.1"
   },
   "overrides": {
     "sharp": "0.35.5"
