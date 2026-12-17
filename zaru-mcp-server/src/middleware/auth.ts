@@ -565,7 +565,7 @@ export async function authenticateZaruRequest(
   connectionResolver: ConnectionResolver = resolveConnectionWithOrchestrator,
 ): Promise<ZaruAuthResult> {
   let user: ZaruUser;
-  if (QUERY_CREDENTIAL_NAMES.some((name) => query[name] !== undefined)) {
+  if (QUERY_CREDENTIAL_NAMES.some((name) => query?.[name] !== undefined)) {
     return { status: 401, error: QUERY_CREDENTIAL_REFUSAL };
   }
   const rawToken =
