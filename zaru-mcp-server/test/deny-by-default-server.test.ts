@@ -85,6 +85,7 @@ interface Seen {
   discoveries: Array<Record<string, string>>;
   invoked: Array<{ method: string; params: Record<string, unknown> }>;
   contextListings: Array<Record<string, unknown>>;
+  attests: string[];
 }
 
 function fakeOrchestrator(seen: Seen) {
@@ -96,7 +97,11 @@ function fakeOrchestrator(seen: Seen) {
       seen.discoveries.push({ ...((init?.headers ?? {}) as Record<string, string>) });
       return json(200, { tools: PERSONS_SET });
     }
-    if (url.pathname === "/v1/seal/attest") return json(200, { security_token: "fake-security-token" });
+    if (url.pathname === "/v1/seal/attest") {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      seen.attests.push(headers.Authorization ?? "");
+      return json(200, { security_token: "fake-security-token" });
+    }
     if (url.pathname === "/v1/seal/invoke") {
       const envelope = JSON.parse(String(init?.body)) as {
         payload: { id: unknown; method: string; params: Record<string, unknown> };
@@ -115,7 +120,7 @@ function fakeOrchestrator(seen: Seen) {
 }
 
 function setUp() {
-  const seen: Seen = { discoveries: [], invoked: [], contextListings: [] };
+  const seen: Seen = { discoveries: [], invoked: [], contextListings: [], attests: [] };
   const orchestrator = new OrchestratorClient({
     baseUrl: "http://aegis.test",
     cacheTtlMs: 60_000,
@@ -378,4 +383,97 @@ test("Trigger 2 (d): every mode teaches a key with no profile, in a sentence nam
     if (chose.includes(NO_PROFILE_TEACHING)) complaints.push(`${mode}: a key that chose a binding was taught it has none`);
   }
   assert.deepEqual(complaints, []);
+});
+
+const KEY_REACHES_NONE =
+  "This key reaches none of your connections. Choose a profile for it on the API keys page in Zaru Web, or name one in the request.";
+
+function refusalOf(result: { content?: Array<{ text?: string }>; isError?: boolean }): {
+  code?: string;
+  message?: string;
+  needs?: { family?: string; page?: string };
+} {
+  const text = result.content?.[0]?.text ?? "";
+  const body = JSON.parse(text) as {
+    error?: { code?: string; message?: string; needs?: { family?: string; page?: string } };
+  };
+  return {
+    code: body.error?.code,
+    message: body.error?.message,
+    needs: body.error?.needs,
+  };
+}
+
+test("a key with no profile is refused tools/call of a connection before the connection is reached", async () => {
+  const user = await keyUser({ profile: null });
+  const { seen, orchestrator } = setUp();
+  const session = await connected(user, orchestrator, {});
+  try {
+    for (const name of ["mail.list", "calendar.list"]) {
+      const result = (await session.client.callTool({ name, arguments: {} })) as {
+        content: Array<{ text: string }>;
+        isError?: boolean;
+      };
+      assert.equal(result.isError, true, name);
+      assert.deepEqual(refusalOf(result), {
+        code: "CREDENTIAL_BINDING_REQUIRED",
+        message: KEY_REACHES_NONE,
+        needs: { family: "profile", page: "/vault/profiles" },
+      });
+    }
+    await session.client.callTool({ name: "aegis.task.list", arguments: {} });
+  } finally {
+    await session.close();
+  }
+  const reached = seen.invoked
+    .filter((call) => call.method === "tools/call")
+    .map((call) => String(call.params.name));
+  assert.deepEqual(
+    reached.filter((name) => name === "mail.list" || name === "calendar.list"),
+    [],
+    `a connection was called: ${reached.join(", ")}`,
+  );
+  assert.deepEqual(reached, ["aegis.task.list"]);
+});
+
+test("a change of the key's profile is the session the next call attests", async () => {
+  const profiled = await keyUser({ profile: KEY_PROFILE });
+  const { seen, orchestrator } = setUp();
+  const first = await connected(profiled, orchestrator, {});
+  try {
+    await first.client.callTool({ name: "aegis.task.list", arguments: {} });
+  } finally {
+    await first.close();
+  }
+  assert.equal(seen.attests.length, 1);
+
+  const cleared: ZaruUser = { ...profiled };
+  delete cleared.keyProfile;
+  const second = await connected(cleared, orchestrator, {});
+  try {
+    await second.client.callTool({ name: "aegis.task.list", arguments: {} });
+    const mail = (await second.client.callTool({ name: "mail.list", arguments: {} })) as {
+      content: Array<{ text: string }>;
+      isError?: boolean;
+    };
+    assert.equal(mail.isError, true);
+    assert.equal(refusalOf(mail).code, "CREDENTIAL_BINDING_REQUIRED");
+  } finally {
+    await second.close();
+  }
+  assert.equal(
+    seen.attests.length,
+    2,
+    "the call after the profile was cleared reused the session attested under it",
+  );
+  const taskCalls = seen.invoked.filter((call) => call.params.name === "aegis.task.list");
+  assert.equal(taskCalls.length, 2);
+  assert.equal(
+    (taskCalls[1]?.params._meta as { profile?: string } | undefined)?.profile,
+    undefined,
+  );
+  assert.equal(
+    seen.invoked.some((call) => call.params.name === "mail.list"),
+    false,
+  );
 });
