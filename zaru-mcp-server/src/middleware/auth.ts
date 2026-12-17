@@ -311,7 +311,16 @@ export async function resolveConnectionWithOrchestrator(
 }
 
 const TOKEN_HEADER = "x-zaru-user-token";
-const TOKEN_QUERY_PARAM = "token";
+
+/**
+ * Query parameters that would carry a credential. A credential is accepted
+ * only in a header: a query string is kept in access logs, proxies and
+ * browser history, so a request carrying one of these is refused.
+ */
+const QUERY_CREDENTIAL_NAMES = ["token", "access_token"] as const;
+
+const QUERY_CREDENTIAL_REFUSAL =
+  "Unauthorized: a credential in the query string is refused; send it in the Authorization or x-zaru-user-token header";
 
 const VALID_AEGIS_ROLES = new Set<string>(["admin", "operator", "readonly"]);
 const OPERATOR_SECURITY_CONTEXT = "aegis-system-operator";
@@ -559,9 +568,9 @@ export type ZaruAuthResult =
   | { status: number; error: string };
 
 /**
- * Resolve the caller of one request from its headers and query string:
- * the `x-zaru-user-token` header, else `Authorization: Bearer`, else the
- * `token` query parameter (SSE GET requests). Shared by the Express
+ * Resolve the caller of one request from its headers: the
+ * `x-zaru-user-token` header, else `Authorization: Bearer`. The query string
+ * is read only to refuse a credential sent in it. Shared by the Express
  * middleware below and the Workers fetch handler (`src/worker.ts`), so both
  * entrypoints authenticate identically.
  */
@@ -573,16 +582,17 @@ export async function authenticateZaruRequest(
   connectionResolver: ConnectionResolver = resolveConnectionWithOrchestrator,
 ): Promise<ZaruAuthResult> {
   let user: ZaruUser;
-  // Support token from header (normal requests) or query parameter (SSE GET requests)
+  if (QUERY_CREDENTIAL_NAMES.some((name) => query?.[name] !== undefined)) {
+    return { status: 401, error: QUERY_CREDENTIAL_REFUSAL };
+  }
   const rawToken =
     (headers[TOKEN_HEADER] as string | undefined) ??
-    extractBearerToken(headers.authorization as string | undefined) ??
-    (query[TOKEN_QUERY_PARAM] as string | undefined);
+    extractBearerToken(headers.authorization as string | undefined);
 
   if (!rawToken) {
     return {
       status: 401,
-      error: `Unauthorized: Missing ${TOKEN_HEADER} header or ${TOKEN_QUERY_PARAM} query parameter`,
+      error: `Unauthorized: Missing ${TOKEN_HEADER} or Authorization header`,
     };
   }
 

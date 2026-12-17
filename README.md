@@ -40,8 +40,9 @@ MCP Client ──► Zaru MCP Server ──► AEGIS Orchestrator
 
 ### Authentication
 
-Requests must include a token via `Authorization: Bearer <token>`,
-`x-zaru-user-token` header, or `token` query parameter.
+Requests must include a token in the `Authorization: Bearer <token>` or
+`x-zaru-user-token` header. A credential in the query string (`token` or
+`access_token`) is refused 401, and no log records a request's query.
 
 Two authentication methods are supported:
 

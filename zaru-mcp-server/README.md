@@ -85,12 +85,15 @@ and hosts the canonical Zaru system prompts.
 
 ## Authentication
 
-The server accepts tokens via three mechanisms
-(checked in order):
+The server accepts a token only in a header (checked in order):
 
 1. `X-Zaru-User-Token` header
 2. `Authorization: Bearer <token>` header
-3. `token` query parameter (for SSE GET requests)
+
+A request that carries a credential in the query string (`token` or
+`access_token`) is refused 401, even when a header carries one too: a
+query string is kept in access logs, proxies and browser history. The
+access log records each request's path, never its query.
 
 **Keycloak JWT** -- the token's `iss` must exactly match one of the
 trusted issuers fixed at startup (the `JWKS_URI` realm and

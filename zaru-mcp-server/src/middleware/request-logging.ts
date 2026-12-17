@@ -73,7 +73,8 @@ export function accessLogMiddleware(
     log(level, "http.request", {
       request_id: req.requestId,
       method: req.method,
-      path: req.originalUrl ?? req.url,
+      // The path without its query: a query string is never logged.
+      path: (req.originalUrl ?? req.url).split("?")[0],
       status,
       duration_ms,
       remote_ip: req.ip,
