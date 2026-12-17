@@ -6,7 +6,8 @@
 // ".wait" asks the orchestrator for at most WAIT_CEILING_SECONDS, and an
 // execution still running at that bound comes back as an ordinary tool result
 // that says so and says that the run keeps going on its own, to be read again
-// only when the person asks, never by repeating the call in a loop.
+// when the person asks, or at once when the call that started it said to read
+// it until it ends, as aegis.workflow.create's answer does.
 //
 // Run in the Workers runtime (wrangler's local workerd), as
 // worker-runtime.worker.test.ts is, against a stub orchestrator that records
@@ -242,8 +243,8 @@ test("wait ceiling: aegis.task.wait with timeout_seconds 300 asks the orchestrat
   assert.equal(answer.waited_seconds, 45, "the answer does not give the seconds waited");
   assert.match(
     String(answer.message),
-    /The run keeps going on its own; read it again only when the person asks\.$/,
-    `the answer does not say the run keeps going on its own and is read again only when the person asks: ${String(answer.message)}`,
+    /The run keeps going on its own; read it again when the person asks, or at once when the call that started it said to read it until it ends, as aegis\.workflow\.create's answer does\.$/,
+    `the answer does not say the run keeps going on its own and is read again when the person asks or its starting call says to read it until it ends: ${String(answer.message)}`,
   );
 });
 
@@ -289,7 +290,7 @@ test("wait ceiling: aegis.workflow.wait still running at the bound says so, with
   assert.equal(answer.waited_seconds, 45);
   assert.match(
     String(answer.message),
-    /The run keeps going on its own; read it again only when the person asks\.$/,
+    /The run keeps going on its own; read it again when the person asks, or at once when the call that started it said to read it until it ends, as aegis\.workflow\.create's answer does\.$/,
   );
 });
 
