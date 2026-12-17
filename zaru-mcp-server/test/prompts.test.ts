@@ -735,12 +735,15 @@ test("W41: after calling zaru.mode the model waits for the person", () => {
 // persona's four lines are rewritten in every mode, and each tool-calling mode
 // gains its numbered show-don't-tell rules; withoutShowDontTell takes them out
 // for the history tables, so chat's history pin stands;
+// the workflow pin and its chat-uploads form were re-measured for create's
+// run (the create line, CREATE_TEACHING): aegis.workflow.create answers
+// `started` with a run read until it ends (592 characters more in each);
 // every other pin stands as it was.
 const UNCHANGED_PROMPTS: Array<[string, () => ReturnType<typeof getZaruInit>, number, string]> = [
   ["agentic", () => getZaruInit("agentic"), 23038, "6dc3ed5b94b7168b9659ef84341d72bf623d054a988285f52287c5787f59d8c1"],
   ["agentic+chat-uploads", () => getZaruInit("agentic", new Set(["chat-uploads"])), 26848, "6371ca52fe819dbee6e251a9cdec3369698b9ef47713c3156d3c48e41f0c1724"],
-  ["workflow", () => getZaruInit("workflow"), 18850, "dc4df54676dd640d8f53f567a2bff12f9b0514cd6ea42e4342a914aeba61594d"],
-  ["workflow+chat-uploads", () => getZaruInit("workflow", new Set(["chat-uploads"])), 22660, "36382eb490438b059c7b3fdf826dbe1308c2a92d6d09a6aed4399d70d9b7f8c4"],
+  ["workflow", () => getZaruInit("workflow"), 19442, "29a7662b7b6bf0f099196d9e196ff737a32ab852a38d647ceaa6605444c16412"],
+  ["workflow+chat-uploads", () => getZaruInit("workflow", new Set(["chat-uploads"])), 23252, "922166358a7f71fbe2719c5260ecffd1405420975f14ea01a89decb21c257ce0"],
   ["execute", () => getZaruInit("execute"), 13902, "b2d25cf7a960cdda6a9ea0b5432682fac937160ec7dbfb460f1d4a1950acf899"],
   ["live", () => getZaruInit("live", new Set(["live"]), "browser"), 10302, "b828c6f88462e29c2b57a09edb6ce663ec5c8c260586c17a049b835b2d8538f9"],
   ["vibecode", () => getZaruInit("vibecode", new Set(["vibecode"]), "browser"), 13762, "36b1043bc049a45f8a0e311b0fbb815b15b19bc963bb5a8a2f4c5c00dbeeb801"],
