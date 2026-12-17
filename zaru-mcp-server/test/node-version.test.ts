@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 // built, tested and shipped on. Every other place that names a Node
 // version must agree with it, or this test fails:
 //
-// - the Dockerfile's base image, node:<major>-alpine pinned by digest;
+// - the Dockerfile's base image, our mirror's node:<major>-alpine pinned by
+//   digest;
 // - every actions/setup-node step in every workflow, which must read
 //   .nvmrc and not name a version of its own;
 // - engines.node and @types/node in package.json and the lockfile.
@@ -33,14 +34,16 @@ test(".nvmrc holds a bare major version and nothing else", () => {
   assert.match(nvmrc, /^\d+\n$/);
 });
 
-test("the Dockerfile's one stage is node:<major>-alpine, pinned by digest", () => {
+test("the Dockerfile's one stage is the mirror's node:<major>-alpine, pinned by digest", () => {
   const froms = read(join(server, "Dockerfile"))
     .split(/\r?\n/)
     .filter((l) => /^FROM\s/i.test(l));
   assert.equal(froms.length, 1);
   assert.match(
     froms[0].split(/\s+/)[1],
-    new RegExp(`^node:${major}-alpine@sha256:[0-9a-f]{64}$`),
+    new RegExp(
+      `^ghcr\\.io/100monkeys-ai/mirror/docker\\.io/library/node:${major}-alpine@sha256:[0-9a-f]{64}$`,
+    ),
   );
 });
 

@@ -76,6 +76,21 @@ jobs:
       - name: wrangler deploy --dry-run (staging and production)
         run: npm run worker:dry-run
 
+  images:
+    name: Images from our registry
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Every image is pulled from our registry, ghcr.io/100monkeys-ai, the
+      # mirror for a third-party one (100monkeys-ai/image-mirror). Anonymous
+      # pulls from docker.io and public.ecr.aws are rate limited
+      # (scripts/ci/base-images.sh, the same guard aegis-orchestrator runs).
+      - name: Images from our registry
+        working-directory: .
+        run: scripts/ci/base-images.sh
+
   image:
     name: Image
     runs-on: ubuntu-latest
