@@ -405,7 +405,11 @@ const REALM_FAMILY_PREFIXES = ["tenant-", "team-"] as const;
 /** A tenant slug: RFC 1123 label, as the orchestrator's `TenantId`. */
 const TENANT_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-/** At most this many family realms' key sets are held; the oldest is dropped. */
+/**
+ * At most this many family realms' key sets are held; the oldest is dropped.
+ * Only a realm whose connection the orchestrator has resolved gets one, so
+ * an unauthenticated caller can neither add an entry nor push one out.
+ */
 const FAMILY_KEY_SET_LIMIT = 256;
 
 const familyKeySets = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
@@ -425,17 +429,30 @@ export function isRealmFamilyIssuer(issuer: unknown): issuer is string {
   );
 }
 
-function familyKeySet(issuer: string): ReturnType<typeof createRemoteJWKSet> {
-  const held = familyKeySets.get(issuer);
-  if (held) return held;
+/** Whether this server holds a key set for `issuer`, configured or admitted. */
+function holdsKeySet(issuer: string): boolean {
+  return jwksByIssuer.has(issuer) || familyKeySets.has(issuer);
+}
+
+/**
+ * Hold a key set for a family realm. Called only once the orchestrator has
+ * resolved a connection on a token of that realm, so the realm is real and
+ * the token was signed by it.
+ */
+function admitFamilyIssuer(issuer: string): void {
+  if (familyKeySets.has(issuer)) return;
   if (familyKeySets.size >= FAMILY_KEY_SET_LIMIT) {
     const oldest = familyKeySets.keys().next().value;
     if (oldest !== undefined) familyKeySets.delete(oldest);
   }
-  const keySet = createRemoteJWKSet(new URL(`${issuer}${JWKS_PATH_SUFFIX}`));
-  familyKeySets.set(issuer, keySet);
-  return keySet;
+  // createRemoteJWKSet makes no request until the first verification.
+  familyKeySets.set(issuer, createRemoteJWKSet(new URL(`${issuer}${JWKS_PATH_SUFFIX}`)));
 }
+
+const FAMILY_CONNECTION_ONLY =
+  "Unauthorized: this realm's tokens are accepted only from a connected MCP client";
+
+const NOT_FOR_THIS_RESOURCE = "Unauthorized: the token was not issued for this resource";
 
 // ── Other clients' tokens (Zaru ADR-0088 O3) ───────────────────────────────
 
@@ -455,7 +472,7 @@ function firstPartyClients(): string[] {
 function connectionOnlyReason(claims: VerifiedClaims): string | undefined {
   // A realm named in KEYCLOAK_TRUSTED_ISSUERS keeps every token's path.
   if (isRealmFamilyIssuer(claims.iss) && !jwksByIssuer.has(claims.iss)) {
-    return "Unauthorized: this realm's tokens are accepted only from a connected MCP client";
+    return FAMILY_CONNECTION_ONLY;
   }
   const own = firstPartyClients();
   if (own.length > 0 && typeof claims.azp === "string" && !own.includes(claims.azp)) {
@@ -509,9 +526,9 @@ export async function verifyJwtWithJwks(
     throw new Error("Token missing iss claim");
   }
 
-  const jwks =
-    jwksByIssuer.get(unverified.iss) ??
-    (isRealmFamilyIssuer(unverified.iss) ? familyKeySet(unverified.iss) : undefined);
+  // A family realm's key set is held only once its connection was resolved
+  // (authenticateZaruRequest); this never allocates one.
+  const jwks = jwksByIssuer.get(unverified.iss) ?? familyKeySets.get(unverified.iss);
   if (!jwks) {
     throw new Error("Untrusted issuer");
   }
@@ -652,6 +669,36 @@ export async function authenticateZaruRequest(
     return { status: 401, error: SYSTEM_REALM_REFUSAL };
   }
 
+  // A token of a tenant-* or team-* realm whose key set this server does not
+  // hold yet (Zaru ADR-0088 Q4). Such a token is accepted only as an MCP
+  // connection's, so the orchestrator resolves its connection, verifying it
+  // against the realm, before this server allocates a key set or sends
+  // Keycloak any request. An unsigned token of a made-up realm thus costs
+  // no cache entry and no fetch here, and cannot push out a real realm's
+  // key set. Its claims are read unverified only to refuse it early; every
+  // check is made again on the verified claims below.
+  let resolved: ConnectionIdentity | undefined;
+  const issuer = unverifiedIssuer(rawToken);
+  if (isRealmFamilyIssuer(issuer) && !holdsKeySet(issuer)) {
+    const unverified = decodeJwt(rawToken);
+    if (!isConnectionToken(unverified)) {
+      return { status: 401, error: FAMILY_CONNECTION_ONLY };
+    }
+    if (!audienceNames(unverified.aud, mcpResource())) {
+      return { status: 401, error: NOT_FOR_THIS_RESOURCE };
+    }
+    try {
+      resolved = await connectionResolver(rawToken);
+    } catch (error) {
+      if (error instanceof ConnectionRefusal) {
+        return { status: error.status, error: error.message };
+      }
+      const message = error instanceof Error ? error.message : "Invalid token";
+      return { status: 401, error: message };
+    }
+    admitFamilyIssuer(issuer);
+  }
+
   // JWT authentication: validate via Keycloak JWKS
   try {
     const claims = await verifier(rawToken);
@@ -665,12 +712,9 @@ export async function authenticateZaruRequest(
     }
     if (isConnectionToken(claims)) {
       if (!audienceNames(claims.aud, mcpResource())) {
-        return {
-          status: 401,
-          error: "Unauthorized: the token was not issued for this resource",
-        };
+        return { status: 401, error: NOT_FOR_THIS_RESOURCE };
       }
-      const connection = await connectionResolver(rawToken);
+      const connection = resolved ?? (await connectionResolver(rawToken));
       const tier = normalizeTier(claims.zaru_tier);
       const profile =
         typeof connection.profile === "string" && connection.profile.length > 0
