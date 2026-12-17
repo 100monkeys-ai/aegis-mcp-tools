@@ -94,9 +94,18 @@ The server accepts tokens via three mechanisms
 
 **Keycloak JWT** -- the token's `iss` must exactly match one of the
 trusted issuers fixed at startup (the `JWKS_URI` realm and
-`KEYCLOAK_TRUSTED_ISSUERS`). A token from any other issuer is refused
-before any key set is fetched; a token of the aegis-system realm
-(`KEYCLOAK_SYSTEM_ISSUER`) is refused 401. The
+`KEYCLOAK_TRUSTED_ISSUERS`), or be a realm of an Enterprise tenant or
+team on the same Keycloak (`<host>/realms/tenant-{slug}` or
+`<host>/realms/team-{slug}`). A family realm's token is accepted only
+as a connected MCP client's. Until this server holds that realm's key
+set, it first asks the orchestrator to resolve the token's connection
+(`POST ${AEGIS_ORCHESTRATOR_URL}/v1/mcp-connections/resolve`). Only once
+the orchestrator answers does it hold a key set for the realm and fetch
+its keys. So a token of a made-up realm causes no request to Keycloak
+from this server and no cache entry, and it cannot push out a real
+realm's key set. At most 256 family realms' key sets are held. A token
+from any other issuer is refused before any key set is fetched; a token
+of the aegis-system realm (`KEYCLOAK_SYSTEM_ISSUER`) is refused 401. The
 signature is verified against that issuer's JWKS, with key rotation
 handled per issuer. The `sub` claim becomes the user identity;
 `zaru_tier` resolves to a `SecurityContext` (`zaru-free`,
