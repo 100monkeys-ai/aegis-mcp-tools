@@ -681,7 +681,7 @@ export async function authenticateZaruRequest(
   const issuer = unverifiedIssuer(rawToken);
   if (isRealmFamilyIssuer(issuer) && !holdsKeySet(issuer)) {
     const unverified = decodeJwt(rawToken);
-    if (!isConnectionToken(unverified)) {
+    if (!isConnectionToken({ scope: unverified.scope })) {
       return { status: 401, error: FAMILY_CONNECTION_ONLY };
     }
     if (!audienceNames(unverified.aud, mcpResource())) {
