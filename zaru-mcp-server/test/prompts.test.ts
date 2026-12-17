@@ -2328,8 +2328,16 @@ const WORKFLOW_TOOLS_ADDED = ["aegis.workflow.signal", "aegis.workflow.create", 
 const SIGNAL_TEACHING_AT_4791CAB1 =
   "- `aegis.workflow.signal`: Answer a run's Human gate with the person's own answer. Takes `execution_id`, the person's `response` and, optionally, their `feedback`. Call it only after the person has answered the gate they were shown. The answer's `signalled` is true when the run received the answer; otherwise say its `error` sentence, such as \"Workflow execution '<id>' not found\". Never say a gate was approved without this tool's answer.";
 
+/**
+ * The create line since aegis.workflow.create answers at once with a run
+ * (aegis-orchestrator #697): a manifest that fails its checks is refused in
+ * the answer; otherwise the answer is `started` with the run's
+ * `execution_id`, the workflow is not deployed yet, and the companion reads
+ * the run until it ends, its blackboard's `outcome` `created` or
+ * `not_created`.
+ */
 const CREATE_TEACHING =
-  "- `aegis.workflow.create`: Deploy a workflow manifest the person gives you. Takes `manifest_yaml`, their manifest as they gave it. The answer's `deployed` is true when the workflow was deployed; otherwise say why in the answer's own words, such as \"Workflow parser validation failed: …\", \"Workflow cycle validation failed: …\" or \"Workflow '<name>' version '<version>' is already registered. Increment the version (e.g. to '<version>.1') in the manifest and retry.\" Never say a workflow was deployed without this tool's answer.";
+  "- `aegis.workflow.create`: Deploy a workflow manifest the person gives you. Takes `manifest_yaml`, their manifest as they gave it. A manifest that fails its checks is refused at once, with `deployed` false: say why in the answer's own words, such as \"Workflow parser validation failed: …\" or \"Workflow cycle validation failed: …\". Otherwise it answers `status` `started` with the `execution_id` of the run that judges the manifest, and the workflow is not deployed yet: tell the person it has started, then call aegis.workflow.wait with that `execution_id`, and call it again at once while it answers `timed_out` true, in this turn, until the run has ended; this run is the one run you read more than once in a turn. The run's blackboard then holds its `outcome`: `created`, with the workflow's `name` and `version`, or `not_created`, with its `reason`, which you say in its own words, such as \"Workflow '<name>' version '<version>' is already registered. Increment the version (e.g. to '<version>.1') in the manifest and retry.\" Never say a workflow was deployed without this tool's run answering `outcome` `created`.";
 
 const UPDATE_TEACHING =
   "- `aegis.workflow.update`: Replace a deployed workflow with a manifest of the same name the person gives you. Takes `manifest_yaml` and, optionally, `force` set to true to overwrite the same version. The answer's `updated` is true when the workflow was replaced; otherwise say its `error` sentence, such as \"Workflow not found\" or \"Workflow update failed: …\". Never say a workflow was updated without this tool's answer.";
@@ -2444,7 +2452,7 @@ test("WT5: each teaching line names the tool's arguments as the orchestrator's h
   const failures: string[] = [];
   const lines = getZaruInit("workflow")!.system_prompt.split("\n");
   const names: Array<[string, string[]]> = [
-    ["aegis.workflow.create", ["`manifest_yaml`", "`deployed`"]],
+    ["aegis.workflow.create", ["`manifest_yaml`", "`deployed`", "`started`", "`execution_id`", "`timed_out`", "`created`", "`not_created`"]],
     ["aegis.workflow.update", ["`manifest_yaml`", "`force`", "`updated`"]],
   ];
   for (const [tool, words] of names) {
@@ -2454,7 +2462,7 @@ test("WT5: each teaching line names the tool's arguments as the orchestrator's h
       continue;
     }
     for (const word of words) if (!line.includes(word)) failures.push(`the ${tool} line does not name ${word}`);
-    if (!/Never say .* without this tool's answer\.$/.test(line)) failures.push(`the ${tool} line does not end on the never-claim sentence`);
+    if (!/Never say .* without this tool's (answer|run answering `outcome` `created`)\.$/.test(line)) failures.push(`the ${tool} line does not end on the never-claim sentence`);
   }
   assert.deepEqual(failures, [], failures.join("; "));
 });
