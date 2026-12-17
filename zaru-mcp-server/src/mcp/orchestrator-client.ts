@@ -133,7 +133,7 @@ export function stillRunningResult(
     waited_seconds: waitSeconds,
     message:
       `Execution ${String(executionId)} is still ${status} after ${waitSeconds}s${progress}. ` +
-      `The run keeps going on its own; read it again only when the person asks.`,
+      `The run keeps going on its own; read it again when the person asks, or at once when the call that started it said to read it until it ends, as aegis.workflow.create's answer does.`,
   };
   return {
     content: [{ type: "text", text: JSON.stringify(body, null, 2) }],
@@ -147,7 +147,8 @@ function describeWaitCeiling(
 ): AegisToolDefinition {
   const sentence =
     `On this server one call waits at most ${ceiling} seconds, whatever timeout_seconds asks: ` +
-    `if the execution is still running then, the result says so; the run keeps going on its own, so read it again only when the person asks.`;
+    `if the execution is still running then, the result says so; the run keeps going on its own, so ` +
+    `read it again when the person asks, or at once when the call that started it said to read it until it ends, as aegis.workflow.create's answer does.`;
   return {
     ...tool,
     description: tool.description ? `${tool.description} ${sentence}` : sentence,
