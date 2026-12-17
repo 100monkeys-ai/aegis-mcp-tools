@@ -1421,14 +1421,28 @@ export class OrchestratorClient {
     return normalizeToolCallResult(await response.json());
   }
 
+  /**
+   * The session is attested as the key's profile at that moment, and the
+   * orchestrator keeps that profile for every call on the session. The cache
+   * key therefore names the profile (and the connection, when the credential
+   * is one), so a profile cleared or changed is attested again on the next
+   * call, and one key does not reuse a session another key of the same
+   * person attested.
+   */
+  private sessionCacheKey(user: ZaruUser): string {
+    return JSON.stringify([
+      user.userId,
+      user.tenantId ?? null,
+      user.securityContext,
+      user.keyProfile ?? null,
+      user.connection?.id ?? null,
+    ]);
+  }
+
   private async getOrCreateSession(user: ZaruUser): Promise<ZaruSealSession> {
-    const cacheKey = `${user.userId}:${user.tenantId ?? "personal"}`;
+    const cacheKey = this.sessionCacheKey(user);
     const existing = this.sessionCache.get(cacheKey);
-    if (
-      existing &&
-      existing.securityContext === user.securityContext &&
-      Date.now() < existing.expiresAt
-    ) {
+    if (existing && Date.now() < existing.expiresAt) {
       return existing;
     }
 

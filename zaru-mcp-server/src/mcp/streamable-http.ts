@@ -14,6 +14,7 @@ import {
   CONNECTION_FAMILY,
   requestProfile,
   unlistedByFailure,
+  failureToolResult,
   OrchestratorClient,
   STALE_META_KEY,
   type StaleContext,
@@ -1112,6 +1113,19 @@ export function contextChosen(contexts: ContextChoices | undefined): boolean {
 const NO_CONNECTION_PREFIXES = ["aegis.", "web."] as const;
 
 /**
+ * The sentence a key that names no profile and chooses no binding is refused
+ * with (Zaru ADR-0071 D1 (e)). One string: the listing, `zaru.connection.needed`
+ * and `tools/call` all say it.
+ */
+export const KEY_REACHES_NONE =
+  "This key reaches none of your connections. Choose a profile for it on the API keys page in Zaru Web, or name one in the request.";
+
+/** A tool whose family is a connection. `aegis.*` and `web.*` are not. */
+export function connectionBackedTool(name: string): boolean {
+  return !NO_CONNECTION_PREFIXES.some((prefix) => name.startsWith(prefix));
+}
+
+/**
  * Whether a request on `user` is a key's, or an MCP connection's (Zaru
  * ADR-0088 O5), that reaches none of the person's connections.
  */
@@ -1123,9 +1137,9 @@ export function keyReachesNoConnection(user: ZaruUser, context: McpRequestContex
   );
 }
 
-/** `tools` less every tool of a connection family. */
+/** `tools` less every tool of a connection family. The same test `tools/call` refuses on. */
 function withoutConnectionTools<T extends { name: string }>(tools: T[]): T[] {
-  return tools.filter((tool) => NO_CONNECTION_PREFIXES.some((prefix) => tool.name.startsWith(prefix)));
+  return tools.filter((tool) => !connectionBackedTool(tool.name));
 }
 
 /**
@@ -1274,8 +1288,7 @@ export async function connectionNeeded(
   if (keyReachesNoConnection(user, context)) {
     return {
       needs: { family: "profile", page: "/vault/profiles" },
-      sentence:
-        "This key reaches none of your connections. Choose a profile for it on the API keys page in Zaru Web, or name one in the request.",
+      sentence: KEY_REACHES_NONE,
     };
   }
   const named = connectionFamily(family);
@@ -2309,6 +2322,19 @@ Available modes:
         ],
         isError: true,
       };
+    }
+
+    // The listing drops every connection tool when the key reaches none
+    // (`withoutConnectionTools`). The call refuses on that same test, before
+    // a session is used, so nothing is asked of the connection.
+    if (reachesNoConnection && connectionBackedTool(name)) {
+      return failureToolResult({
+        kind: "refused",
+        policy: true,
+        code: "CREDENTIAL_BINDING_REQUIRED",
+        message: KEY_REACHES_NONE,
+        needs: { family: "profile", page: "/vault/profiles" },
+      });
     }
 
     try {
