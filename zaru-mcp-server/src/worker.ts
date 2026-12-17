@@ -285,7 +285,7 @@ export default {
       {
         request_id: requestId,
         method: request.method,
-        // The path without its query: a `token` query parameter is a credential.
+        // The path without its query: a query string is never logged.
         path: url.pathname,
         status,
         duration_ms: Date.now() - started,
