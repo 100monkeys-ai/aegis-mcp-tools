@@ -20,6 +20,7 @@ import {
   executionStreamFailure,
   upstreamStatusFailure,
 } from "./http/routes.js";
+import { applySecurityHeaders } from "./http/security-headers.js";
 import { log } from "./logging.js";
 import {
   authenticateZaruRequest,
@@ -235,6 +236,10 @@ function withCommonHeaders(
   const out = new Response(response.body, response);
   out.headers.set("Access-Control-Allow-Origin", "*");
   out.headers.set("X-Request-Id", requestId);
+  // HSTS, nosniff, X-Frame-Options, Referrer-Policy and CSP frame-ancestors
+  // on every response, errors included; a header the route set is kept
+  // (zaru ITEM-1493).
+  applySecurityHeaders(out.headers);
   if (request.method === "OPTIONS") {
     out.headers.set("Access-Control-Allow-Methods", CORS_ALLOW_METHODS);
     const requested = request.headers.get("access-control-request-headers");
