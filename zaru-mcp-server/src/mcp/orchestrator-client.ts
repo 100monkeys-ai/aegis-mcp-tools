@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import type { ZaruUser } from "../middleware/auth.js";
 import {
   buildSealEnvelope,
@@ -774,6 +775,23 @@ export function activeTenantHeaders(user: {
     : {};
 }
 
+/**
+ * The key a SEAL session is cached under: the person, the tenant it acts in,
+ * and the credential that attested it (zaru ITEM-1514). The orchestrator
+ * bounds a call by the credential behind its session (`attested_by`: an API
+ * key's or an MCP connection's profile, Zaru ADR-0071 D1-D3), and one client
+ * serves every request of its process or isolate, so a session attested by
+ * one credential never answers another credential of the same person. The
+ * credential is held only as its SHA-256.
+ */
+function sessionCacheKey(user: ZaruUser): string {
+  return JSON.stringify([
+    user.userId,
+    user.tenantId ?? "personal",
+    createHash("sha256").update(user.token).digest("hex"),
+  ]);
+}
+
 export class OrchestratorClient {
   private readonly baseUrl: string;
   private readonly toolDiscoveryUrl: string;
@@ -1186,13 +1204,13 @@ export class OrchestratorClient {
         ),
         signal: AbortSignal.timeout(30_000),
       });
-    const cacheKey = `${user.userId}:${user.tenantId ?? "personal"}`;
+    const cacheKey = sessionCacheKey(user);
     let response = await post(await this.getOrCreateSession(user));
     if (response.status === 401) {
       // As a tool call: only a 401 is a session condition; attest again once.
       this.sessionCache.delete(cacheKey);
       const fresh = await this.createSession(user);
-      this.sessionCache.set(cacheKey, fresh);
+      this.cacheSession(cacheKey, fresh);
       response = await post(fresh);
     }
     if (!response.ok) {
@@ -1366,7 +1384,7 @@ export class OrchestratorClient {
       },
     );
 
-    const cacheKey = `${user.userId}:${user.tenantId ?? "personal"}`;
+    const cacheKey = sessionCacheKey(user);
     if (response.status === 401) {
       this.sessionCache.delete(cacheKey);
       return this.invokeJsonRpcWithFreshSession(user, payload);
@@ -1390,10 +1408,7 @@ export class OrchestratorClient {
     payload: JsonRpcRequest,
   ): Promise<unknown> {
     const session = await this.createSession(user);
-    this.sessionCache.set(
-      `${user.userId}:${user.tenantId ?? "personal"}`,
-      session,
-    );
+    this.cacheSession(sessionCacheKey(user), session);
     const envelope = buildSealEnvelope(
       session.securityToken,
       payload,
@@ -1423,7 +1438,7 @@ export class OrchestratorClient {
   }
 
   private async getOrCreateSession(user: ZaruUser): Promise<ZaruSealSession> {
-    const cacheKey = `${user.userId}:${user.tenantId ?? "personal"}`;
+    const cacheKey = sessionCacheKey(user);
     const existing = this.sessionCache.get(cacheKey);
     if (
       existing &&
@@ -1434,8 +1449,21 @@ export class OrchestratorClient {
     }
 
     const session = await this.createSession(user);
-    this.sessionCache.set(cacheKey, session);
+    this.cacheSession(cacheKey, session);
     return session;
+  }
+
+  /**
+   * Store a session, dropping every expired one: the cache is keyed by the
+   * credential, so a refreshed JWT leaves its predecessor's entry behind and
+   * nothing else would ever remove it.
+   */
+  private cacheSession(cacheKey: string, session: ZaruSealSession): void {
+    const now = Date.now();
+    for (const [key, cached] of this.sessionCache) {
+      if (cached.expiresAt <= now) this.sessionCache.delete(key);
+    }
+    this.sessionCache.set(cacheKey, session);
   }
 
   private async createSession(user: ZaruUser): Promise<ZaruSealSession> {
