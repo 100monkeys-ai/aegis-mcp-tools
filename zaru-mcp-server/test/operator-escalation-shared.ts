@@ -403,6 +403,7 @@ export function registerOperatorSurfaceTests(
     const token = await stub.signJwt("zaru-consumer", {
       sub: "consumer-1",
       zaru_tier: "pro",
+      azp: "zaru-client",
     });
     const res = await post(
       { jsonrpc: "2.0", id: nextId++, method: "tools/list", params: {} },
@@ -445,7 +446,7 @@ export function registerEscalationToolTests(
 
   test(`${label}: a consumer JWT caller is not offered zaru.operator.escalate (it cannot hold an escalation)`, async () => {
     const { post, stub } = context();
-    const token = await stub.signJwt("zaru-consumer", { sub: "c-1", zaru_tier: "pro" });
+    const token = await stub.signJwt("zaru-consumer", { sub: "c-1", zaru_tier: "pro", azp: "zaru-client" });
     const tools = await listTools(post, token);
     assert.ok(!names(tools).includes("zaru.operator.escalate"), names(tools).join(", "));
     assert.ok(!names(tools).includes("zaru.operator.release"), names(tools).join(", "));
