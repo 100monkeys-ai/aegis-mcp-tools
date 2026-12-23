@@ -79,7 +79,8 @@ test("chat: a 401 whose body carries no code is unauthorized; any other such sta
   assert.equal(!gateway.ok && gateway.refusal.error, "turn_failed");
   assert.match(
     !gateway.ok ? gateway.refusal.message : "",
-    /^Zaru Web answered 502: <html>bad gateway<\/html>$/,
+    // zaru ITEM-1848: the status only, none of the body.
+    /^Zaru Web answered 502$/,
   );
 });
 
