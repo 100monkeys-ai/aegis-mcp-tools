@@ -292,11 +292,16 @@ export async function handleZaruMemoryGet(
     const memory = await client.getMemory(user);
     return normalizeToolResult(memory);
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "zaru.memory.get failed";
-    logger.error("[zaru.memory.get] failed:", message);
+    // The detail goes to the log only; the caller is told a fixed sentence,
+    // as the conversation tools tell theirs (zaru ITEM-1848; Zaru ADR-0050 E1).
+    logger.error(
+      "[zaru.memory.get] failed:",
+      error instanceof Error ? error.message : String(error),
+    );
     return {
-      content: [{ type: "text", text: JSON.stringify({ error: message }) }],
+      content: [
+        { type: "text", text: JSON.stringify({ error: "zaru.memory.get failed" }) },
+      ],
       isError: true,
     };
   }
@@ -360,11 +365,15 @@ export async function handleZaruMemorySet(
         isError: true,
       };
     }
-    const message =
-      error instanceof Error ? error.message : "zaru.memory.set failed";
-    logger.error("[zaru.memory.set] failed:", message);
+    // The detail goes to the log only (zaru ITEM-1848; Zaru ADR-0050 E1).
+    logger.error(
+      "[zaru.memory.set] failed:",
+      error instanceof Error ? error.message : String(error),
+    );
     return {
-      content: [{ type: "text", text: JSON.stringify({ error: message }) }],
+      content: [
+        { type: "text", text: JSON.stringify({ error: "zaru.memory.set failed" }) },
+      ],
       isError: true,
     };
   }
@@ -502,11 +511,11 @@ export async function handleZaruChat(
     logError("zaru.chat.failed", {
       error: error instanceof Error ? error : { message: String(error) },
     });
+    // The detail is in the log line above, never in the answer (zaru
+    // ITEM-1848; Zaru ADR-0050 E1).
     return zaruChatRefusal({
       error: "turn_failed",
-      message: `Zaru Web could not run the turn: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      message: "Zaru Web could not run the turn. Please try again in a moment.",
     });
   }
 }

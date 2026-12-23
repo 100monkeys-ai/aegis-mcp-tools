@@ -148,7 +148,8 @@ test("handleZaruMemoryGet: error returns structured tool error and logs", async 
   assert.equal(result.isError, true);
   assert.equal(result.content.length, 1);
   const parsed = JSON.parse(result.content[0]!.text);
-  assert.equal(parsed.error, "upstream blew up");
+  // zaru ITEM-1848: a fixed sentence, never the thrown detail.
+  assert.equal(parsed.error, "zaru.memory.get failed");
 
   assert.equal(logs.length, 1);
   assert.equal(logs[0]!.level, "error");
@@ -278,7 +279,8 @@ test("handleZaruMemorySet: generic upstream error produces structured tool error
 
   assert.equal(result.isError, true);
   const parsed = JSON.parse(result.content[0]!.text);
-  assert.equal(parsed.error, "kaboom");
+  // zaru ITEM-1848: a fixed sentence, never the thrown detail.
+  assert.equal(parsed.error, "zaru.memory.set failed");
 
   assert.equal(logs.length, 1);
   assert.equal(logs[0]!.level, "error");

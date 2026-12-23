@@ -139,9 +139,8 @@ export class ZaruClient {
     );
 
     if (!response.ok) {
-      throw new Error(
-        `zaru-client getMemory failed: ${response.status} ${await response.text()}`,
-      );
+      // The status only: Zaru Web's body is not passed on (zaru ITEM-1848).
+      throw new Error(`zaru-client getMemory failed: ${response.status}`);
     }
 
     return (await response.json()) as ZaruMemoryRecord;
@@ -179,9 +178,8 @@ export class ZaruClient {
     }
 
     if (!response.ok) {
-      throw new Error(
-        `zaru-client setMemory failed: ${response.status} ${await response.text()}`,
-      );
+      // The status only: Zaru Web's body is not passed on (zaru ITEM-1848).
+      throw new Error(`zaru-client setMemory failed: ${response.status}`);
     }
 
     return (await response.json()) as ZaruMemoryRecord;
@@ -252,7 +250,8 @@ export class ZaruClient {
       status: response.status,
       refusal: {
         error: response.status === 401 ? "unauthorized" : "turn_failed",
-        message: `Zaru Web answered ${response.status}: ${text.slice(0, 500)}`,
+        // The status only: an uncoded body is not passed on (zaru ITEM-1848).
+        message: `Zaru Web answered ${response.status}`,
       },
     };
   }
