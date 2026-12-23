@@ -41,6 +41,14 @@ export interface ZaruUser {
    * reaches a connection only under its profile (`keyProfile`).
    */
   connection?: { id: string; clientName?: string };
+  /**
+   * The verified token's own client (`azp`) when it is one of this realm's
+   * first-party clients (`ZARU_FIRST_PARTY_CLIENTS`, Zaru ADR-0088 O3). Set
+   * only on that path: an MCP connection's token, an API key and a token
+   * while no first-party client is configured never carry it. Only such a
+   * caller is offered Live Mode (AEGIS ADR-110 D2/D4, CLAUSE-896; ITEM-29).
+   */
+  firstPartyClient?: string;
 }
 
 export interface ZaruRequest extends Request {
@@ -477,6 +485,17 @@ function firstPartyClients(): string[] {
     .filter((client) => client.length > 0);
 }
 
+/**
+ * The verified claims' client when it is a first-party one, else undefined;
+ * with no first-party client configured, none is (fail closed, ITEM-29).
+ */
+function firstPartyClientOf(claims: VerifiedClaims): string | undefined {
+  const own = firstPartyClients();
+  return own.length > 0 && typeof claims.azp === "string" && own.includes(claims.azp)
+    ? claims.azp
+    : undefined;
+}
+
 /** Why verified claims may stand only as a connection's, if they may. */
 function connectionOnlyReason(claims: VerifiedClaims): string | undefined {
   // A realm named in KEYCLOAK_TRUSTED_ISSUERS keeps every token's path.
@@ -787,6 +806,7 @@ export async function authenticateZaruRequest(
     // `aegis_role` claim on any token this server verifies is ignored and
     // the caller is served its tier.
     const tier = normalizeTier(claims.zaru_tier);
+    const firstPartyClient = firstPartyClientOf(claims);
     user = {
       userId: claims.sub,
       tier,
@@ -795,6 +815,7 @@ export async function authenticateZaruRequest(
       isOperator: false,
       tenantId,
       ownTenantId: jwtTenantId,
+      ...(firstPartyClient !== undefined ? { firstPartyClient } : {}),
     };
 
     return { user };
