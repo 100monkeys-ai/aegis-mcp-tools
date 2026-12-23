@@ -26,12 +26,35 @@ function resolveThreshold(): number {
 // Resolved on every call so tests can mutate `process.env.LOG_LEVEL`
 // at runtime; cost is negligible (one map lookup per log call).
 
+// A field is a credential's by its name, read case-insensitively with
+// camelCase and `-` spelled as `_` (`apiKey`, `x-api-key` and `api_key` are
+// one name). zaru ITEM-1533.
 const SENSITIVE_KEY_PATTERN =
-  /^(authorization|cookie|set-cookie|x-tenant-id|bearer|secret|token|password|webhook_secret|signed_envelope)$/i;
+  /^(authorization|proxy_authorization|cookie|set_cookie|x_tenant_id|bearer|secret|token|password|passwd|webhook_secret|signed_envelope|api_key|apikey|x_api_key|access_token|refresh_token|id_token|security_token|session_token|client_secret|private_key)$/i;
 
-const JWT_SHAPE = /^(eyJ[A-Za-z0-9_-]+\.){2}[A-Za-z0-9_-]+$/;
+function sensitiveKey(key: string): boolean {
+  const spelled = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/-/g, "_");
+  return SENSITIVE_KEY_PATTERN.test(spelled);
+}
 
 const REDACTED = "<redacted>";
+
+// A credential is also known by its shape wherever it stands in a string,
+// whatever field holds it: an upstream body is logged whole (Zaru ADR-0050
+// E5, E6), so a key or token it echoes is scrubbed here. A Bearer value keeps
+// its scheme word; a JWT and an AEGIS API key (`aegis_` and an alphanumeric
+// suffix, aegis-orchestrator `cli/src/daemon/handlers/api_keys.rs`) become
+// the marker.
+const BEARER_VALUE = /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g;
+const JWT_SHAPE = /\b(eyJ[A-Za-z0-9_-]+\.){2}[A-Za-z0-9_-]+/g;
+const AEGIS_KEY_SHAPE = /\baegis_[A-Za-z0-9]{20,}\b/g;
+
+function redactString(value: string): string {
+  return value
+    .replace(BEARER_VALUE, `Bearer ${REDACTED}`)
+    .replace(JWT_SHAPE, REDACTED)
+    .replace(AEGIS_KEY_SHAPE, REDACTED);
+}
 
 /**
  * Recursively scrub values that look like credentials. Returns a new
@@ -44,7 +67,7 @@ export function redact(
 ): unknown {
   if (value == null) return value;
   if (typeof value === "string") {
-    return JWT_SHAPE.test(value) ? REDACTED : value;
+    return redactString(value);
   }
   if (typeof value !== "object") return value;
   if (seen.has(value as object)) return "<cycle>";
@@ -56,7 +79,7 @@ export function redact(
 
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (SENSITIVE_KEY_PATTERN.test(k)) {
+    if (sensitiveKey(k)) {
       out[k] = REDACTED;
     } else {
       out[k] = redact(v, seen);
