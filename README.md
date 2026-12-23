@@ -95,7 +95,7 @@ npm test        # run test suite
 | `JWKS_URI` | _(see below)_ | Keycloak JWKS endpoint |
 | `AEGIS_TOOL_DISCOVERY_URL` | _(auto)_ | Tool discovery override |
 | `AEGIS_TOOL_CACHE_TTL_MS` | `5000` | Tool list cache TTL (ms) |
-| `BYPASS_AUTH` | _(unset)_ | `true` to skip auth (dev) |
+| `BYPASS_AUTH` | _(unset)_ | `true` to skip auth (local development only: refused with `NODE_ENV=production`, `DEPLOYMENT_MODE=saas` and on Workers; serves the consumer context only) |
 | `ZARU_CLIENT_URL` | `http://zaru-client:3000` | URL by which zaru-mcp-server reaches zaru-client over the in-pod network for Zaru User Memory read/write |
 
 `JWKS_URI` defaults to
@@ -140,7 +140,6 @@ Worker cannot resolve pod names:
 | `AEGIS_ORCHESTRATOR_URL` | `https://api.myzaru.com` |
 | `ZARU_CLIENT_URL` | `https://ask.myzaru.com` |
 | `JWKS_URI` | `https://auth.myzaru.com/realms/zaru-consumer/protocol/openid-connect/certs` |
-| `EXPECTED_AUDIENCE` | `zaru-client` |
 | `LOG_LEVEL` | `info` |
 
 The server reads no secret. A secret added later is put with

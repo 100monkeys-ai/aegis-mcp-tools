@@ -149,7 +149,8 @@ function startStub(): Promise<void> {
 }
 
 async function userToken(): Promise<string> {
-  return new SignJWT({ zaru_tier: "pro" })
+  // azp as Keycloak sets it on Zaru Web's token (zaru ITEM-1837).
+  return new SignJWT({ zaru_tier: "pro", azp: "zaru-client" })
     .setProtectedHeader({ alg: "RS256", kid: "stub" })
     .setIssuer(`${stubUrl}/realms/zaru-consumer`)
     .setSubject("worker-test-user")

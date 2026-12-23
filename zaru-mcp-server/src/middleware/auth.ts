@@ -5,6 +5,7 @@ import {
   jwtVerify,
   type JWTPayload,
 } from "jose";
+import { log } from "../logging.js";
 
 export interface ZaruUser {
   userId: string;
@@ -209,9 +210,14 @@ export async function validateApiKeyWithOrchestrator(
     if (response.status === 401 || response.status === 403) {
       throw new Error("Invalid API key");
     }
-    throw new Error(
-      `API key validation failed: ${response.status} ${await response.text()}`,
-    );
+    // The orchestrator's text goes to the log, never to the caller, who may
+    // be anyone holding a string that starts `aegis_` (zaru ITEM-1836; Zaru
+    // ADR-0050 E1: the server tells a generic failure and logs the body).
+    log("warn", "api_key.validate.failed", {
+      upstream_status: response.status,
+      upstream_body: await response.text().catch(() => ""),
+    });
+    throw new Error("API key validation failed");
   }
 
   const body = (await response.json()) as ApiKeyIdentity;
@@ -322,11 +328,25 @@ const QUERY_CREDENTIAL_NAMES = ["token", "access_token"] as const;
 const QUERY_CREDENTIAL_REFUSAL =
   "Unauthorized: a credential in the query string is refused; send it in the Authorization or x-zaru-user-token header";
 
-const VALID_AEGIS_ROLES = new Set<string>(["admin", "operator", "readonly"]);
 const OPERATOR_SECURITY_CONTEXT = "aegis-system-operator";
 
-function isValidAegisRole(role: unknown): role is AegisRole {
-  return typeof role === "string" && VALID_AEGIS_ROLES.has(role);
+/**
+ * Why BYPASS_AUTH may not be honoured here, if it may not (zaru ITEM-1835,
+ * the rule zaru-client's AUTH_BYPASS follows, ITEM-1483): with
+ * NODE_ENV=production, with DEPLOYMENT_MODE=saas, and on Cloudflare Workers,
+ * where every Worker is a deployment. `undefined` when it is unset or may be
+ * honoured (local development and tests).
+ */
+export function bypassAuthRefusal(
+  env: Record<string, string | undefined> = process.env,
+  userAgent: string | undefined = (globalThis as { navigator?: { userAgent?: string } })
+    .navigator?.userAgent,
+): string | undefined {
+  if (env.BYPASS_AUTH !== "true") return undefined;
+  if (env.NODE_ENV === "production") return "BYPASS_AUTH is refused with NODE_ENV=production";
+  if (env.DEPLOYMENT_MODE === "saas") return "BYPASS_AUTH is refused with DEPLOYMENT_MODE=saas";
+  if (userAgent === "Cloudflare-Workers") return "BYPASS_AUTH is refused on Cloudflare Workers";
+  return undefined;
 }
 
 // Derive the trusted Keycloak host from JWKS_URI (strip /realms/... suffix)
@@ -477,15 +497,35 @@ function firstPartyClients(): string[] {
     .filter((client) => client.length > 0);
 }
 
-/** Why verified claims may stand only as a connection's, if they may. */
+const OTHER_CLIENT_CONNECTION_ONLY =
+  "Unauthorized: this client's token is accepted only as a connected MCP client's";
+
+/**
+ * Why verified claims may stand only as a connection's, if they may. With
+ * ZARU_FIRST_PARTY_CLIENTS set, a token names a first-party client: its
+ * `azp` is one of them, or, with no `azp`, its `aud` names one; a token
+ * naming none, or with an `azp` that is not a string, is refused (zaru
+ * ITEM-1837, as zaru-client's bearer check admits, ITEM-1476). The audience
+ * is not otherwise checked: the consumer realm's own clients' tokens carry
+ * `aud: account` (aegis-platform-deployment bootstrap-keycloak.sh), so an
+ * audience of `zaru-client` would refuse Zaru Web's forwarded token (Zaru
+ * ADR-0088 clause 3).
+ */
 function connectionOnlyReason(claims: VerifiedClaims): string | undefined {
   // A realm named in KEYCLOAK_TRUSTED_ISSUERS keeps every token's path.
   if (isRealmFamilyIssuer(claims.iss) && !jwksByIssuer.has(claims.iss)) {
     return FAMILY_CONNECTION_ONLY;
   }
   const own = firstPartyClients();
-  if (own.length > 0 && typeof claims.azp === "string" && !own.includes(claims.azp)) {
-    return "Unauthorized: this client's token is accepted only as a connected MCP client's";
+  if (own.length === 0) return undefined;
+  const azp: unknown = claims.azp;
+  if (azp === undefined) {
+    return own.some((client) => audienceNames(claims.aud, client))
+      ? undefined
+      : OTHER_CLIENT_CONNECTION_ONLY;
+  }
+  if (typeof azp !== "string" || !own.includes(azp)) {
+    return OTHER_CLIENT_CONNECTION_ONLY;
   }
   return undefined;
 }
@@ -597,31 +637,27 @@ export async function authenticateZaruRequest(
   }
 
   if (process.env.BYPASS_AUTH === "true") {
-    const bypassRole = headers["x-aegis-role"] as string | undefined;
-    if (isValidAegisRole(bypassRole)) {
-      user = {
-        userId:
-          (headers["x-zaru-user-id"] as string | undefined) ??
-          "bypass-user",
-        tier: bypassRole,
-        securityContext: OPERATOR_SECURITY_CONTEXT,
-        token: rawToken,
-        isOperator: true,
-      };
-    } else {
-      const tier = normalizeTier(
-        (headers["x-zaru-tier"] as string | undefined) ?? "free",
-      );
-      user = {
-        userId:
-          (headers["x-zaru-user-id"] as string | undefined) ??
-          "bypass-user",
-        tier,
-        securityContext: mapTierToSecurityContext(tier),
-        token: rawToken,
-        isOperator: false,
-      };
+    // Local development only (zaru ITEM-1835, as zaru-client's AUTH_BYPASS,
+    // ITEM-1483): refused in production, and it serves the consumer context
+    // only. No header grants a role; the operator surface is reached only by
+    // an escalation (Zaru ADR-0050 D5, D6).
+    const refusal = bypassAuthRefusal();
+    if (refusal !== undefined) {
+      log("error", "auth.bypass.refused", { reason: refusal });
+      return { status: 500, error: "Internal Server Error: authentication is misconfigured" };
     }
+    const tier = normalizeTier(
+      (headers["x-zaru-tier"] as string | undefined) ?? "free",
+    );
+    user = {
+      userId:
+        (headers["x-zaru-user-id"] as string | undefined) ??
+        "bypass-user",
+      tier,
+      securityContext: mapTierToSecurityContext(tier),
+      token: rawToken,
+      isOperator: false,
+    };
     return { user };
   }
 
@@ -667,9 +703,12 @@ export async function authenticateZaruRequest(
       if (error instanceof ApiKeyRefusal) {
         return { status: error.status, error: error.message };
       }
-      const message =
-        error instanceof Error ? error.message : "Invalid API key";
-      return { status: 401, error: message };
+      if (!(error instanceof Error && error.message === "Invalid API key")) {
+        log("warn", "api_key.refused", {
+          error: error instanceof Error ? error : { message: String(error) },
+        });
+      }
+      return { status: 401, error: "Invalid API key" };
     }
   }
 

@@ -3,6 +3,15 @@
 import "dotenv/config";
 import { app } from "./app.js";
 import { logError, logInfo } from "./logging.js";
+import { bypassAuthRefusal } from "./middleware/auth.js";
+
+// BYPASS_AUTH is local development only (zaru ITEM-1835): a production or
+// SaaS process with it set does not start.
+const bypassRefusal = bypassAuthRefusal();
+if (bypassRefusal !== undefined) {
+  logError("server.startup.refused", { reason: bypassRefusal });
+  process.exit(1);
+}
 
 const PORT = process.env.PORT || 3000;
 const startedAt = Date.now();
