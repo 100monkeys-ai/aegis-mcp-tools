@@ -20,7 +20,6 @@ export interface Env {
   ZARU_CLIENT_URL: string;
   /** The consumer realm's key set; its issuer is derived from it (src/middleware/auth.ts). */
   JWKS_URI: string;
-  EXPECTED_AUDIENCE: string;
   LOG_LEVEL: string;
 
   // Optional, read when set; none is set by the pod today.

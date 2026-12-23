@@ -78,7 +78,9 @@ and hosts the canonical Zaru system prompts.
 - **`AEGIS_TOOL_CACHE_TTL_MS`** (default `5000`) --
   Cache TTL for tool discovery responses (ms)
 - **`BYPASS_AUTH`** (default `false`) --
-  Skip JWT/API-key verification (local testing only)
+  Skip JWT/API-key verification (local development only). Refused with
+  `NODE_ENV=production`, `DEPLOYMENT_MODE=saas` and on Workers; it serves the
+  consumer context only, never a role from a header
 - **`ZARU_CLIENT_URL`** (default `http://zaru-client:3000`) --
   URL by which zaru-mcp-server reaches zaru-client over the in-pod
   network for Zaru User Memory read/write
