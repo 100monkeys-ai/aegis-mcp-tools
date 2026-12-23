@@ -18,13 +18,16 @@ test("edge-fleet descriptors: three operator-tier tools registered", () => {
   ]);
 });
 
-test("edge-fleet descriptors: all carry executor=edge and fleet_capable=true", () => {
+// zaru ITEM-1501: the fleet tools run on the controller, so none carries
+// executor=edge (an edge router would ship it to a tenant's only edge), and
+// fleet_capable is the orchestrator router's: invoke alone fans out.
+test("edge-fleet descriptors: none is an edge executor, and only invoke is fleet_capable", () => {
   for (const d of edgeFleetToolDescriptors) {
-    assert.equal(d.executor, "edge", `${d.name} must have executor: "edge"`);
+    assert.equal(d.executor, undefined, `${d.name} must carry no executor`);
     assert.equal(
       d.fleet_capable,
-      true,
-      `${d.name} must declare fleet_capable: true`,
+      d.name === "aegis.edge.fleet.invoke",
+      `${d.name}: fleet_capable must be true for invoke alone`,
     );
     assert.equal(
       d.security_context_tier,

@@ -12,13 +12,14 @@
  *     command in a fleet operation.
  *
  * All three are gated by an operator / tenant-admin SecurityContext per
- * ADR-101. They carry the new descriptor flags introduced by ADR-117:
+ * ADR-101. They run on the controller, which resolves the targets and fans
+ * out, so none carries `executor: "edge"` (zaru ITEM-1501; the orchestrator's
+ * router marks none of them an edge executor):
  *
- *   - `executor: "edge"`     — the dispatcher must consult the EdgeRouter
- *     rather than the local in-process tool registry.
- *   - `fleet_capable: true`  — the tool may target multiple edge nodes at once
- *     (i.e. accepts a Group / Selector / All `EdgeTarget`); tools without this
- *     flag may only target a single `Node`.
+ *   - `fleet_capable: true`  — the tool fans out to multiple edge nodes at once
+ *     (accepts a Group / Selector / All `EdgeTarget`). Only
+ *     `aegis.edge.fleet.invoke` does; `list` and `cancel` are coordination
+ *     tools that do not fan out further, as the orchestrator's router says.
  *
  * Descriptors are intentionally co-located with the gateway. The orchestrator
  * tool registry merges these on top of its dynamic catalog so that operator
@@ -177,7 +178,8 @@ const fleetPolicySchema = {
  * `_meta` slot for clients that opt into the operator surface).
  */
 export interface FleetToolDefinition extends AegisToolDefinition {
-  executor: "edge";
+  /** Never set on the fleet tools: the controller runs them (ITEM-1501). */
+  executor?: "edge";
   fleet_capable: boolean;
   security_context_tier: "system";
 }
@@ -186,7 +188,6 @@ export const aegisEdgeFleetInvoke: FleetToolDefinition = {
   name: "aegis.edge.fleet.invoke",
   description:
     "Invoke a tool against one or many edge daemons with explicit dispatch policy (sequential / parallel / rolling × fail-fast / continue / stop-after). Streams per-node results.",
-  executor: "edge",
   fleet_capable: true,
   security_context_tier: "system",
   inputSchema: {
@@ -227,8 +228,7 @@ export const aegisEdgeFleetList: FleetToolDefinition = {
   name: "aegis.edge.fleet.list",
   description:
     "Resolve an EdgeTarget without dispatching. Returns the list of edge daemons that the target would currently match. Operationally critical to preview before destructive fan-out.",
-  executor: "edge",
-  fleet_capable: true,
+  fleet_capable: false,
   security_context_tier: "system",
   inputSchema: {
     type: "object",
@@ -248,8 +248,7 @@ export const aegisEdgeFleetCancel: FleetToolDefinition = {
   name: "aegis.edge.fleet.cancel",
   description:
     "Broadcast Cancel to every in-flight per-node command in a fleet operation.",
-  executor: "edge",
-  fleet_capable: true,
+  fleet_capable: false,
   security_context_tier: "system",
   inputSchema: {
     type: "object",
