@@ -984,7 +984,7 @@ export function appendMemoryToSystemPrompt(
  * offered Live Mode. Every other capability passes as declared.
  */
 export function offeredCapabilities(
-  user: { firstPartyClient?: string },
+  user: { isOperator: boolean; tier: string; firstPartyClient?: string },
   capabilities: ReadonlySet<string>,
 ): ReadonlySet<string> {
   if (user.firstPartyClient || !capabilities.has("live")) return capabilities;
