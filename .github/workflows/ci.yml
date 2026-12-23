@@ -78,6 +78,15 @@ jobs:
       - name: wrangler deploy --dry-run (staging and production)
         run: npm run worker:dry-run
 
+      # The deploy job installs with --ignore-scripts and runs
+      # `npx --no-install wrangler deploy` (zaru ITEM-1932): the same install
+      # and the same wrangler bundle the Worker here, with no token.
+      - name: wrangler deploy --dry-run after npm ci --ignore-scripts
+        run: |
+          rm -rf node_modules
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install wrangler deploy --dry-run --env staging --outdir .wrangler/dry-run/ignore-scripts
+
   # The Cloudflare token's jobs hold it only where it is needed and run no
   # install script beside it (zaru ITEM-1932).
   deploy-workflow:
