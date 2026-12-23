@@ -7,9 +7,10 @@ import { appendMemoryToSystemPrompt } from "../src/prompts/index.js";
 // appendMemoryToSystemPrompt — pure function (ADR-118)
 //
 // Renders the user's pre-fetched memory blob beneath the resolved mode
-// prompt, under a `## Your Memory About This User` heading. Empty / blank
-// content is replaced with an explicit placeholder so the LLM is reminded
-// the tool exists and what to do with it.
+// prompt, under a `## Your Memory About This User` heading, fenced as data in
+// one <user_memory> block (zaru ITEM-1502; memory-fence.test.ts). Empty /
+// blank content is replaced with an explicit placeholder so the LLM is
+// reminded the tool exists and what to do with it.
 // ---------------------------------------------------------------------------
 
 const HEADING = "## Your Memory About This User";
@@ -28,11 +29,12 @@ test("appendMemoryToSystemPrompt: whitespace-only content also renders the stub"
   assert.equal(result, `BASE PROMPT\n\n${HEADING}\n\n${EMPTY_STUB}`);
 });
 
-test("appendMemoryToSystemPrompt: real content is appended verbatim under the heading", () => {
+test("appendMemoryToSystemPrompt: real content is appended verbatim inside the fence under the heading", () => {
   const memory =
     "- Prefers concise replies.\n- Working on AEGIS platform.\n- Uses bullet points.";
   const result = appendMemoryToSystemPrompt("BASE PROMPT", { content: memory });
-  assert.equal(result, `BASE PROMPT\n\n${HEADING}\n\n${memory}`);
+  assert.ok(result.startsWith(`BASE PROMPT\n\n${HEADING}\n\n`));
+  assert.ok(result.endsWith(`<user_memory>\n${memory}\n</user_memory>`));
 });
 
 test("appendMemoryToSystemPrompt: leading/trailing whitespace inside non-empty content is preserved", () => {
@@ -40,7 +42,7 @@ test("appendMemoryToSystemPrompt: leading/trailing whitespace inside non-empty c
   // trailing whitespace is passed through unchanged.
   const memory = "  - real entry  ";
   const result = appendMemoryToSystemPrompt("BASE PROMPT", { content: memory });
-  assert.equal(result, `BASE PROMPT\n\n${HEADING}\n\n${memory}`);
+  assert.ok(result.endsWith(`<user_memory>\n${memory}\n</user_memory>`));
 });
 
 test("appendMemoryToSystemPrompt: does not mutate the existing system prompt body", () => {
@@ -50,21 +52,23 @@ test("appendMemoryToSystemPrompt: does not mutate the existing system prompt bod
   // must appear unchanged at the start. The function appends; it does not
   // splice or replace the in-prompt teaching.
   assert.ok(result.startsWith(original));
-  assert.ok(result.endsWith(`${HEADING}\n\nfact`));
+  assert.ok(result.endsWith(`<user_memory>\nfact\n</user_memory>`));
 });
 
 test("appendMemoryToSystemPrompt: separator between prompt and heading is exactly two newlines", () => {
   const result = appendMemoryToSystemPrompt("X", { content: "Y" });
-  assert.equal(result, `X\n\n${HEADING}\n\nY`);
+  assert.ok(result.startsWith(`X\n\n${HEADING}\n\n`));
 });
 
 test("appendMemoryToSystemPrompt: heading and body are separated by exactly two newlines", () => {
   const result = appendMemoryToSystemPrompt("PROMPT", { content: "BODY" });
   const idx = result.indexOf(HEADING);
   assert.notEqual(idx, -1);
-  // After the heading there should be exactly "\n\n" before the body.
+  // After the heading there should be exactly "\n\n" before the fence
+  // note, and the body closes the section inside its block.
   const after = result.slice(idx + HEADING.length);
-  assert.equal(after, `\n\nBODY`);
+  assert.ok(after.startsWith("\n\n") && !after.startsWith("\n\n\n"));
+  assert.ok(after.endsWith("<user_memory>\nBODY\n</user_memory>"));
 });
 
 test("appendMemoryToSystemPrompt: idempotent shape — calling twice with same args yields identical output", () => {
@@ -84,5 +88,5 @@ test("appendMemoryToSystemPrompt: content containing the heading text is NOT spe
   // contract is "append unconditionally".
   const memory = `${HEADING}\n\nfact`;
   const result = appendMemoryToSystemPrompt("BASE", { content: memory });
-  assert.equal(result, `BASE\n\n${HEADING}\n\n${memory}`);
+  assert.ok(result.endsWith(`<user_memory>\n${memory}\n</user_memory>`));
 });
