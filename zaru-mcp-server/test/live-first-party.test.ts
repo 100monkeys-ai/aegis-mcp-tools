@@ -63,7 +63,7 @@ test("an MCP connection's OAuth token is never marked first-party", async () => 
         aud: [mcpResource(), "account"],
       }),
       neverValidated,
-      async () => ({ connection_id: "c-1", user_id: "p-1", workspace: "u-p-1" }),
+      async () => ({ connection_id: "c-1", user_id: "p-1", workspace: "u-p-1", profile: null }),
     );
     assert.ok("user" in result);
     assert.ok(result.user.connection);
