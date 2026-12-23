@@ -10,12 +10,14 @@ on:
       - "zaru-mcp-server/**"
       - "scripts/ci/**"
       - ".github/workflows/ci.yml"
+      - ".github/workflows/deploy.yml"
   pull_request:
     branches: [main]
     paths:
       - "zaru-mcp-server/**"
       - "scripts/ci/**"
       - ".github/workflows/ci.yml"
+      - ".github/workflows/deploy.yml"
 
 defaults:
   run:
@@ -75,6 +77,22 @@ jobs:
 
       - name: wrangler deploy --dry-run (staging and production)
         run: npm run worker:dry-run
+
+  # The Cloudflare token's jobs hold it only where it is needed and run no
+  # install script beside it (zaru ITEM-1932).
+  deploy-workflow:
+    name: Deploy workflow holds the Cloudflare token narrowly
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: scripts/ci/check-deploy-workflow.rb
+        working-directory: .
+        run: ruby scripts/ci/check-deploy-workflow.rb .github/workflows/deploy.yml
 
   images:
     name: Images from our registry
