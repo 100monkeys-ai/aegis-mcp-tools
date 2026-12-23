@@ -977,6 +977,22 @@ export function appendMemoryToSystemPrompt(
  * - `operator` is gated on BOTH `isOperator` and a tier in `{operator, admin}`
  *   — belt-and-suspenders so a misconfig that toggles only one cannot leak.
  */
+/**
+ * The capability set a caller is served (AEGIS ADR-110 D2/D4, CLAUSE-896;
+ * ITEM-29): `live` only for a first-party client's verified token, so an
+ * external MCP client that reports `runtime: "browser"` and `live` is never
+ * offered Live Mode. Every other capability passes as declared.
+ */
+export function offeredCapabilities(
+  user: { firstPartyClient?: string },
+  capabilities: ReadonlySet<string>,
+): ReadonlySet<string> {
+  if (user.firstPartyClient || !capabilities.has("live")) return capabilities;
+  const offered = new Set(capabilities);
+  offered.delete("live");
+  return offered;
+}
+
 export function allowedModesFor(
   user: { isOperator: boolean; tier: string },
   capabilities: ReadonlySet<string>,

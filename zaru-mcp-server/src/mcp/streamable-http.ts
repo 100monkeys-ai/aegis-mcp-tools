@@ -33,6 +33,7 @@ import {
   getZaruInit,
   appendMemoryToSystemPrompt,
   allowedModesFor,
+  offeredCapabilities,
 } from "../prompts/index.js";
 import { searchDocs } from "../docs/index.js";
 import { logError, logWarn } from "../logging.js";
@@ -1876,7 +1877,8 @@ export function createMcpServerForUser(
     // Per-caller mode enum: filter the advertised modes so the schema only
     // exposes options the caller can actually invoke. The same set is
     // mirrored by the dispatch-time gate in `getZaruInit`.
-    const modeEnum = allowedModesFor(user, capabilities);
+    // ITEM-29: Live Mode is listed only to a first-party client (CLAUSE-896).
+    const modeEnum = allowedModesFor(user, offeredCapabilities(user, capabilities));
     return {
       tools: [
         ...tools,
@@ -2075,7 +2077,11 @@ Available modes:
       const client = (args as Record<string, unknown>)?.client as
         | { runtime?: string; capabilities?: unknown }
         | undefined;
-      const merged = resolveCapabilities(capabilities, client?.capabilities);
+      // ITEM-29: Live Mode only for a first-party client (CLAUSE-896).
+      const merged = offeredCapabilities(
+        user,
+        resolveCapabilities(capabilities, client?.capabilities),
+      );
       const result = getZaruInit(
         mode,
         merged,
@@ -2165,7 +2171,11 @@ Available modes:
       const client = (args as Record<string, unknown>)?.client as
         | { runtime?: string; capabilities?: unknown }
         | undefined;
-      const merged = resolveCapabilities(capabilities, client?.capabilities);
+      // ITEM-29: Live Mode only for a first-party client (CLAUSE-896).
+      const merged = offeredCapabilities(
+        user,
+        resolveCapabilities(capabilities, client?.capabilities),
+      );
       const result = getZaruInit(
         targetMode,
         merged,
