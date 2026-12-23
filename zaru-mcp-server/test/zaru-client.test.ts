@@ -92,7 +92,7 @@ test("getMemory: GETs /api/zaru-memory with Bearer token and returns parsed JSON
   assert.equal(calls[0]!.headers.Accept, "application/json");
 });
 
-test("getMemory: throws on non-OK status with status + body in the message", async () => {
+test("getMemory: throws on non-OK status with the status, not the body, in the message", async () => {
   const { fn } = recordingFetch([textResponse("internal boom", 500)]);
   const client = new ZaruClient({
     baseUrl: "http://zaru.test:3000",
@@ -104,7 +104,8 @@ test("getMemory: throws on non-OK status with status + body in the message", asy
     (err: Error) => {
       assert.match(err.message, /getMemory failed/);
       assert.match(err.message, /500/);
-      assert.match(err.message, /internal boom/);
+      // zaru ITEM-1848: Zaru Web's body is not passed on.
+      assert.doesNotMatch(err.message, /internal boom/);
       return true;
     },
   );
@@ -218,7 +219,8 @@ test("setMemory: non-409 error status throws a regular Error (not VersionConflic
       assert.ok(!(err instanceof VersionConflictError));
       assert.match(err.message, /setMemory failed/);
       assert.match(err.message, /500/);
-      assert.match(err.message, /kaboom/);
+      // zaru ITEM-1848: Zaru Web's body is not passed on.
+      assert.doesNotMatch(err.message, /kaboom/);
       return true;
     },
   );
